@@ -1,5 +1,9 @@
 # 实施状态
 
+2026-10-21 后续：[Alpha Profile 三包已更新](reports/profile-cb14-update-2026-10-21.md)到固定候选 cb14ce44 / Core `4a71f296…`，39 个产品文件、12 个无关扩展和配置核对通过。旧包已备份；仍需在 PHP Companion Alpha 窗口执行 `Developer: Reload Window`，真人验收保持未执行。下方“日常 Profile 保持原样”为该次收口时的历史状态。
+
+2026-10-21 短期计划本轮已收口为**待人工验收**：候选 cb14ce44 的三包、447 交付文件、3,728 源码和既有 CI 已核对；用户本轮无真人窗口，六步及两小时实际使用未执行。[本轮结论](reports/short-term-closeout-2026-10-21.md)与[人工交接](alpha-human-acceptance-2026-10-21.md)已备齐。稳定版仍不通过，日常 Profile 保持原样，不自动追加实验。
+
 2026-10-21：下一轮按[三步短期计划](short-term-plan-2026-10-21.md)收口，最多三个工作日形成 Alpha 日常使用验收结论。本次 `work/sophp-next` 提交是当前工作区归档；下文 `cb14ce44` 是独立分支的 Alpha 候选，验证资格不互相转移。
 
 2026-10-20。当前源码为已推送的`cb14ce44`，分支`work/stable-chain-signature-20261020`，Alpha Core为`4a71f296`。**稳定版尚未达标，原26工程大项、F01–F14及六项最终检查保持开放。**

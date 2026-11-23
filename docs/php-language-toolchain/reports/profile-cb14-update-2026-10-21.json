@@ -1,0 +1,49 @@
+{
+  "installedAtUTC": "2026-10-20T17:11:57.250285+00:00",
+  "profileName": "PHP Companion Alpha",
+  "profileId": "5db630d7",
+  "candidateCommit": "cb14ce44287f2d8092ef57240a670d38293dfcfc",
+  "packages": [
+    {
+      "id": "sohophp.php-companion",
+      "version": "0.4.13",
+      "path": "/home/jason/.vscode-server/extensions/sohophp.php-companion-0.4.13",
+      "filesVerified": 18,
+      "vsixSHA256": "e673acf76921c7c05f76121ad63c7015cb9e925a9cdfbe02bb8aa81d610af4f9"
+    },
+    {
+      "id": "sohophp.php-companion-symfony",
+      "version": "0.4.13",
+      "path": "/home/jason/.vscode-server/extensions/sohophp.php-companion-symfony-0.4.13",
+      "filesVerified": 15,
+      "vsixSHA256": "b82ba9f2417893b39548e7b1978823311697561784e022175066a0fa662ff4ec"
+    },
+    {
+      "id": "sohophp.php-companion-open-source-pack",
+      "version": "0.4.13",
+      "path": "/home/jason/.vscode-server/extensions/sohophp.php-companion-open-source-pack-0.4.13",
+      "filesVerified": 6,
+      "vsixSHA256": "b55a41e232821454178e51066d57a0fffc13ebc84057fc8b4f09a4714aaef4dc"
+    }
+  ],
+  "packageFilesVerified": 39,
+  "coreBundleSHA256": "4a71f296580820ebcf68e5e0dd88b3eb3a68108fef145e740582e9ca2ca424f4",
+  "installationMethod": "VS Code server native installer in isolation; verified payload directory replacement; Profile manifest unchanged",
+  "backupPath": "/var/www/node/php-companion/.vscode-test/profile-cb14-update-2026-10-21/before",
+  "replacedDirectories": "/var/www/node/php-companion/.vscode-test/profile-cb14-update-2026-10-21/replaced",
+  "windowReloadPending": true,
+  "realWslAcceptance": false,
+  "sharedSameVersionPayloadDirectories": true,
+  "verificationPassed": true,
+  "profileEntryCount": 15,
+  "profileConfigurationFilesPreserved": 6,
+  "unrelatedExtensionsPreserved": 12,
+  "unrelatedExtensionFilesVerified": 21111,
+  "externalTestedVersionsMatched": 9,
+  "defaultExtensionManifestUnchanged": true,
+  "obsoleteMarkerUnchanged": true,
+  "originalPayloadBackupsVerified": true,
+  "backupSQLiteIntegrityPassed": true,
+  "initialLiveDatabaseCopyMismatchResolvedByConsistentSQLiteBackup": true,
+  "settingsPreserved": true
+}
