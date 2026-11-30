@@ -58,6 +58,25 @@ export async function verifyPhpDocAuthoring(expectExternal: boolean): Promise<vo
     assert.match(doc.getText(), /@param array \$ids/u);
     assert.equal(doc.getText().split('/**').length, 2);
   }
+  if (!external) {
+    const method = '    public function crop(Request $request, string $parent): Response {}';
+    for (const opener of ['/** */', '        /** */']) {
+      await replace('<?php\r\nclass C {\r\n' + opener + '\r\n' + method + '\r\n}');
+      select(doc.getText().indexOf('*/') + 2);
+      if (debugPort > 0) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        await pressWorkbenchEnter(debugPort);
+        for (let i = 0; i < 50 && !doc.getText().includes('@param'); i++) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      } else await vscode.commands.executeCommand('phpCompanion.phpDocEnter');
+      const lines = doc.getText().split('\r\n');
+      assert.equal(lines[2], '    /**');
+      assert.ok(lines.includes('     * @param Request $request'));
+      assert.ok(lines.includes('     * @return Response'));
+      assert.equal(lines[lines.indexOf(method) - 1], '     */');
+    }
+  }
   const previous = '<?php\r\nclass C {\r\n    /** Summary.\r\n     * @param list<int> $ids IDs.\r\n     * @project Preserve.\r\n     */\r\n    #[A] public function fetch(array $ids, $limit): bool {}\r\n}';
   await replace(previous);
   select(doc.getText().indexOf('fetch'));
