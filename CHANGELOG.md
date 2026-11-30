@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - 2026-12-01
+
+- Format PHP with the built-in PhpStorm-style formatter or bundled PHP CS Fixer.
+- Generate, complete, and synchronize PHPDoc with SoPHP, including declaration-aligned blocks on Enter.
+- Configure formatting and PHPDoc with SoPHP settings. Dev Pack now installs eight extensions.
+- Improve sibling Composer bootstrap navigation and external-document PHP runtime selection.
+
 ## 0.4.16 - 2026-11-23
 
 - Publish the SoPHP, SoPHP Symfony, and SoPHP Dev Pack READMEs in English and Simplified Chinese.
