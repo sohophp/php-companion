@@ -15487,7 +15487,7 @@ namespace Second {
       await mkdir(site);
       await writeFile(join(site, 'composer.json'), JSON.stringify({ autoload: { files: ['index.php'] } }));
       const uri = pathToFileURL(join(site, 'index.php')).toString();
-      const source = (release: string) => `<?php require __DIR__ . '/../${release}/vendor/autoload.php'; App\\Entry::run(); App\\Missing::run();`;
+      const source = (release: string): string => `<?php require __DIR__ . '/../${release}/vendor/autoload.php'; App\\Entry::run(); App\\Missing::run();`;
       for (const release of ['old', 'new']) {
         const dir = join(root, release);
         await mkdir(join(dir, 'vendor'), { recursive: true });
@@ -15498,7 +15498,7 @@ namespace Second {
       await writeFile(join(site, 'index.php'), source('old'));
       server = spawn(process.execPath, [resolve('dist/server.js'), '--stdio'], { stdio: 'pipe' });
       const output = messagesFrom(server);
-      const send = (message: object) => server!.stdin.write(encode({ jsonrpc: '2.0', ...message }));
+      const send = (message: object): boolean => server!.stdin.write(encode({ jsonrpc: '2.0', ...message }));
       send({ id: 1, method: 'initialize', params: { processId: null, capabilities: {}, rootUri: pathToFileURL(site).toString(),
         initializationOptions: { trustedWorkspace: true, indexingMode: 'experimental' } } });
       await output.waitFor(message => message.id === 1);
