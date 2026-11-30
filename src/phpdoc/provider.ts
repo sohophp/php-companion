@@ -106,9 +106,10 @@ function block(target: DocTarget, style: DocStyle): vscode.SnippetString {
   return snippet.appendText('\n */');
 }
 
-function triggerBlock(document: vscode.TextDocument, line: number, target: DocTarget, style: DocStyle): vscode.SnippetString {
+function triggerBlock(document: vscode.TextDocument, line: number, target: DocTarget & { indent: string }, style: DocStyle): vscode.SnippetString {
   const snippet = block(target, style);
-  if (style.preset === 'phpstorm' && line > 0 && document.lineAt(line).firstNonWhitespaceCharacterIndex === 0
+  snippet.value = target.indent + snippet.value.replaceAll('\n', '\n' + target.indent);
+  if (style.preset === 'phpstorm' && line > 0 && !target.indent
     && document.lineAt(line - 1).text.trim()) snippet.value = '\n' + snippet.value;
   return snippet;
 }
@@ -126,7 +127,7 @@ function lineOffset(source: string, offset: number): number {
   return end < 0 ? source.length : end - Number(source[end - 1] === '\r');
 }
 
-function triggerTarget(parser: PhpSyntaxParser, source: string, start: number, end: number, qualify = false): DocTarget | undefined {
+function triggerTarget(parser: PhpSyntaxParser, source: string, start: number, end: number, qualify = false): (DocTarget & { indent: string }) | undefined {
   const synthetic = source.slice(0, start) + '/** */' + source.slice(end);
   const target = inspectTarget(parser, synthetic, start + 2, false, qualify);
   if (target?.comment?.start !== start) return;
@@ -136,7 +137,9 @@ function triggerTarget(parser: PhpSyntaxParser, source: string, start: number, e
     const existing = inspectTarget(parser, source.slice(0, start) + source.slice(end), prev - 1);
     if (existing?.comment?.end === prev) return;
   }
-  return target;
+  const lineStart = synthetic.lastIndexOf('\n', target.start - 1) + 1;
+  const indent = /^[\t ]*/u.exec(synthetic.slice(lineStart, target.start))![0];
+  return { ...target, indent };
 }
 
 export function registerPhpDoc(context: vscode.ExtensionContext, parserFor: ParserFactory): void {
@@ -160,7 +163,11 @@ export function registerPhpDoc(context: vscode.ExtensionContext, parserFor: Pars
       if (opener) {
         const start = offset - 3;
         const target = triggerTarget(parser, source, start, lineOffset(source, offset), style.qualifyClassNames);
-        if (target) return [candidate('/**', triggerBlock(doc, pos.line, target, style), new vscode.Range(doc.positionAt(start), doc.lineAt(pos.line).range.end))];
+        if (target) {
+          const item = candidate('/**', triggerBlock(doc, pos.line, target, style), doc.lineAt(pos.line).range);
+          item.keepWhitespace = true;
+          return [item];
+        }
         return;
       }
       const target = inspectTarget(parser, source, offset - 1, true, style.qualifyClassNames);
@@ -209,10 +216,10 @@ export function registerPhpDoc(context: vscode.ExtensionContext, parserFor: Pars
     if (trigger) {
       const start = doc.offsetAt(new vscode.Position(pos.line, trigger[1]!.length));
       const target = triggerTarget(parser, source, start, lineOffset(source, start), style.qualifyClassNames);
-      if (target && (!enter || /^\s*\/\*\*$/u.test(doc.lineAt(pos.line).text.slice(0, pos.character)))) {
+      if (target && (!enter || pos.character >= trigger[1]!.length + 3)) {
         if (enter) await vscode.commands.executeCommand('hideSuggestWidget');
         if (doc.version === version && editor.selection.active.isEqual(pos)) {
-          await editor.insertSnippet(triggerBlock(doc, pos.line, target, style), new vscode.Range(doc.positionAt(start), doc.lineAt(pos.line).range.end));
+          await editor.insertSnippet(triggerBlock(doc, pos.line, target, style), doc.lineAt(pos.line).range);
         }
       } else if (enter) await vscode.commands.executeCommand('type', { text: '\n' });
       return;
@@ -236,7 +243,8 @@ export function registerPhpDoc(context: vscode.ExtensionContext, parserFor: Pars
       && ((): boolean => {
         const position = editor.selection.active;
         const line = editor.document.lineAt(position.line).text;
-        return /^\s*\/\*\*$/u.test(line.slice(0, position.character)) && /^\s*(?:\*?\/)?\s*$/u.test(line.slice(position.character));
+        const opener = /^(\s*)\/\*\*\s*(?:\*?\/)?\s*$/u.exec(line);
+        return !!opener && position.character >= opener[1]!.length + 3;
       })();
     if (eligible === enterAvailable) return;
     enterAvailable = eligible;
