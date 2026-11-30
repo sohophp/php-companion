@@ -1,4 +1,5 @@
 {
+  "config.formatting.printWidth": "内置 PHP 格式化器换行时使用的首选行宽。",
   "command.selectPhpVersion": "选择 PHP 版本",
   "command.detectPhpVersions": "检测 PHP 版本",
   "command.showCompatibilityReport": "显示诊断报告",
@@ -63,5 +64,10 @@
   "config.rename.stringReferences": "保留给未来的字符串引用支持。SoPHP 目前不会修改普通字符串。",
   "config.routeProviders.cacheUntilInvalidated": "复用完整路由快照，直到提供器、环境、受监视的 PHP/YAML 文件或打开的文档使其失效。",
   "config.indexing.onStartup.deprecation": "请使用 phpCompanion.indexing.mode；启动时索引已不再受支持。",
-  "command.moveMember": "预览并移动 PHP 成员"
+  "command.moveMember": "预览并移动 PHP 成员",
+  "config.formatting.alignArrayArrows": "对齐多行数组中连续简单键的箭头。",
+  "config.formatting.keepChainBreaks": "保留链式访问前已有的换行。",
+  "config.formatting.wrapArguments": "按首选行宽折行，或将调用实参和声明形参逐项分行。",
+  "config.formatting.continuationIndent": "参数及链式调用的续行缩进列数。零表示跟随编辑器缩进。",
+  "command.previewProjectFixer": "预览项目 PHP CS Fixer 修复差异"
 }

@@ -64,8 +64,16 @@ describe('F14 public manifest baseline', () => {
     expect(core).toEqual({ ...coreBaseline, commands: [...coreBaseline.commands, {
       command: 'phpCompanion.moveMember', title: 'Move PHP Member with Preview', category: 'SoPHP',
       enablement: 'phpCompanion.safeRenameAvailable',
+    }, {
+      command: 'phpCompanion.previewProjectFixer', title: 'Preview Project PHP CS Fixer Changes', category: 'SoPHP',
+      enablement: 'isWorkspaceTrusted && editorLangId == php',
     }], configuration: {
       ...coreBaseline.configuration,
+      'phpCompanion.formatting.alignArrayArrows': { type: 'boolean', default: false, scope: 'resource' },
+      'phpCompanion.formatting.keepChainBreaks': { type: 'boolean', default: true, scope: 'resource' },
+      'phpCompanion.formatting.wrapArguments': { type: 'string', enum: ['auto', 'onePerLine'], default: 'auto', scope: 'resource' },
+      'phpCompanion.formatting.continuationIndent': { type: 'integer', minimum: 0, maximum: 32, default: 0, scope: 'resource' },
+      'phpCompanion.formatting.printWidth': { type: 'integer', scope: 'resource', minimum: 40, maximum: 500, default: 120 },
       'phpCompanion.phpVersion': { ...phpVersion, enum: [...phpVersion.enum, '8.6'] },
     } });
     expect(symfony).toEqual(baseline.symfony);
@@ -78,12 +86,19 @@ describe('F14 public manifest baseline', () => {
   it('localizes Core setting descriptions while correcting the Rename preview shortcut', async () => {
     const baseline = await readJson('docs/php-language-toolchain/reports/f14-setting-description-baseline-2026-09-23.json');
     const englishBaseline = baseline.english as Record<string, string>;
+    const formattingDescriptions: Record<string, string> = {
+      'formatting.printWidth': 'Preferred line width for the built-in PHP formatter.',
+      'formatting.alignArrayArrows': 'Align the arrows of consecutive multiline array entries with simple keys.',
+      'formatting.keepChainBreaks': 'Preserve existing line breaks before chained member access.',
+      'formatting.wrapArguments': 'Wrap call arguments and declaration parameters at the preferred width or put each on a separate line.',
+      'formatting.continuationIndent': 'Continuation indentation in columns for arguments and chains. Zero uses the editor indentation size.'
+    };
     const manifest = await readJson('package.json') as unknown as Manifest;
     const defaults = await readJson('package.nls.json');
     const chinese = await readJson('package.nls.zh-cn.json');
     const properties = manifest.contributes?.configuration?.properties ?? {};
     expect(baseline.schema).toBe(1);
-    expect(Object.keys(properties)).toHaveLength(30);
+    expect(Object.keys(properties)).toHaveLength(35);
     expect(Object.keys(englishBaseline)).toHaveLength(32);
     for (const [name, schema] of Object.entries(properties)) {
       const suffix = name.replace(/^phpCompanion\./u, '');
@@ -91,7 +106,7 @@ describe('F14 public manifest baseline', () => {
       expect(schema.description, `${name} must use ${key}`).toBe(`%${key}%`);
       const expected = suffix === 'rename.file'
         ? 'Controls renaming a matching PSR-4 PHP file. Use Ctrl+Enter (Windows/Linux) or Cmd+Enter (macOS) in the Rename input to inspect the ordered file and text edits in VS Code\'s standard preview.'
-        : englishBaseline[suffix];
+        : formattingDescriptions[suffix] ?? englishBaseline[suffix];
       expect(defaults[key], `${key} English default`).toBe(expected);
       expect(typeof chinese[key], `${key} Simplified Chinese`).toBe('string');
       expect(String(chinese[key]).trim()).not.toBe('');

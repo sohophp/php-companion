@@ -1,4 +1,5 @@
 {
+  "config.formatting.printWidth": "Preferred line width for the built-in PHP formatter.",
   "command.selectPhpVersion": "Select PHP Version",
   "command.detectPhpVersions": "Detect PHP Versions",
   "command.showCompatibilityReport": "Show Diagnostics Report",
@@ -63,5 +64,10 @@
   "config.rename.stringReferences": "Reserved for future string-reference support. SoPHP 0.3 never changes ordinary strings.",
   "config.routeProviders.cacheUntilInvalidated": "Reuse a complete route snapshot until provider, environment, watched PHP/YAML, or open-document invalidation.",
   "config.indexing.onStartup.deprecation": "Use phpCompanion.indexing.mode. Startup indexing is no longer supported.",
-  "command.moveMember": "Move PHP Member with Preview"
+  "command.moveMember": "Move PHP Member with Preview",
+  "config.formatting.alignArrayArrows": "Align the arrows of consecutive multiline array entries with simple keys.",
+  "config.formatting.keepChainBreaks": "Preserve existing line breaks before chained member access.",
+  "config.formatting.wrapArguments": "Wrap call arguments and declaration parameters at the preferred width or put each on a separate line.",
+  "config.formatting.continuationIndent": "Continuation indentation in columns for arguments and chains. Zero uses the editor indentation size.",
+  "command.previewProjectFixer": "Preview Project PHP CS Fixer Changes"
 }

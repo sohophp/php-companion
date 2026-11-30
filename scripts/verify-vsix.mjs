@@ -38,6 +38,8 @@ const artifacts = [
       'extension/package.json',
       'extension/dist/extension.js',
       'extension/dist/language-server.js',
+      'extension/dist/phpFormatWorker.js',
+      'extension/dist/LICENSE-php-formatter.txt',
       'extension/dist/candidateWorker.js',
       'extension/dist/portableCandidateSearchWorker.js',
       'extension/dist/sourceStatWorker.js',

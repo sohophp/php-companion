@@ -1,3 +1,5 @@
+import { previewProjectFixer } from '../formatting/projectFixer.js';
+import { registerPhpFormatting } from '../formatting/provider.js';
 import { PhpSyntaxParser, namespaceDeclarations } from '@php-companion/parser';
 import * as vscode from 'vscode';
 import { basename } from 'node:path';
@@ -239,6 +241,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const output = vscode.window.createOutputChannel('SoPHP', { log: true });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   const versions = new VersionManager(status);
+  registerPhpFormatting(context, versions);
   const integrations = new IntegrationRegistry();
   const selfLanguageServer = languageServerActivationDecision().start;
   const diagnostics = new CurrentDocumentDiagnostics(versions, selfLanguageServer);
@@ -1068,6 +1071,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
     if (!await sourceUnchanged()) { void vscode.window.showWarningMessage(t('importCancelled')); return false; }
     return edit ? applyImportWorkspaceEdit(edit, 'importApplyFailed', options?.testApplyEdit) : false;
   });
+  register('phpCompanion.previewProjectFixer', previewProjectFixer);
   register('phpCompanion.optimizeImports', async (uri?: vscode.Uri, options?: { preview?: boolean; testAfterPlan?: () => Promise<void>;
     testPreviewAction?: () => Promise<'apply' | 'cancel'>; testApplyEdit?: (edit: vscode.WorkspaceEdit) => Thenable<boolean> }): Promise<boolean> => {
     const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;

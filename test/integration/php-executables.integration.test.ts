@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { formatPhp } from '../../src/formatting/phpFormat.js';
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { probePhp } from '../../src/php-version/executables.js';
@@ -14,6 +16,19 @@ function configuredBinaries(): Array<[PhpVersion, string]> {
 const binaries = configuredBinaries();
 
 describe.skipIf(binaries.length === 0)('real PHP executable integration', () => {
+  it.each(binaries)('preserves PHP %s rendered template bytes using %s', async (phpVersion, executable) => {
+    const source = await readFile('test/fixtures/php-format/phpstorm/input/mixed-template.php', 'utf8');
+    const edits = await formatPhp({ source, phpVersion, printWidth: 120, insertSpaces: true, tabSize: 4, endOfLine: 'lf' });
+    let formatted = source;
+    for (const edit of edits.reverse()) formatted = formatted.slice(0, edit.start) + edit.text + formatted.slice(edit.end);
+    expect(formatted).toBe(await readFile('test/fixtures/php-format/phpstorm/expected/mixed-template.php', 'utf8'));
+    for (const visible of [true, false]) {
+      const render = (text: string): Buffer => execFileSync(executable, [], {
+        input: `<?php $name="Name"; $label="Label"; $visible=${visible}; ?>` + text, timeout: 3000,
+      });
+      expect(render(formatted)).toEqual(render(source));
+    }
+  });
   it.each(binaries)('detects PHP %s using %s', async (expectedMinor, executable) => {
     const result = await probePhp(executable);
     expect(result, `Could not execute ${executable}`).toBeDefined();

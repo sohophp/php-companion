@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import * as vscode from 'vscode';
+import { verifyBuiltinPhpFormatting } from './builtinPhpFormatting';
 import { verifyFormatterFailureRecovery } from './formatterFailure';
 import { verifyFormatterSaveUndoRedo } from './formatterSave';
 import { verifyFormatterOnSave } from './formatterOnSave';
@@ -1423,6 +1424,7 @@ export async function run(): Promise<void> {
     assert.strictEqual(vscode.extensions.getExtension('sohophp.php-companion-symfony'), undefined,
       'Core-only profile unexpectedly loaded SoPHP Symfony');
     const folder = vscode.workspace.workspaceFolders?.[0]; assert.ok(folder, 'Fixture workspace was not opened');
+    await verifyBuiltinPhpFormatting();
     await verifyBuiltinDocumentation();
     const servicesUri = vscode.Uri.joinPath(folder.uri, 'config', 'services.yaml');
     const document = await vscode.workspace.openTextDocument(servicesUri); const source = document.getText();

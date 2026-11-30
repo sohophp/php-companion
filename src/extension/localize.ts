@@ -2,6 +2,12 @@ import * as vscode from 'vscode';
 
 const messages = {
   en: {
+    fixerNeedsWorkspace: "Open a PHP file in a trusted workspace.",
+    fixerSaveFirst: "Save the PHP file before checking it with the project fixer.",
+    fixerNeedsProject: "The Composer project needs vendor/bin/php-cs-fixer and a .php-cs-fixer.php or .php-cs-fixer.dist.php configuration.",
+    fixerChanged: "The document changed during the check. Run it again.",
+    fixerClean: "The project fixer reported no changes for this file.",
+    fixerError: "Project PHP CS Fixer failed: {0}",
     moveMemberTarget: "Move member to class (fully qualified name)",
     moveMemberUnavailable: "Cannot move this member safely. Select a public static method and an existing destination class.",
     moveMemberPreviewTitle: "Move {0} to {1}",
@@ -155,6 +161,12 @@ const messages = {
     indexLimit: 'Index limit exceeded ({0} files). Narrow phpCompanion.files.exclude or raise indexing.maxFiles.',
   },
   zh: {
+    fixerNeedsWorkspace: "请打开受信任工作区中的 PHP 文件。",
+    fixerSaveFirst: "请先保存当前 PHP 文件，再运行项目规则检查。",
+    fixerNeedsProject: "此 Composer 项目需要 vendor/bin/php-cs-fixer，以及 .php-cs-fixer.php 或 .php-cs-fixer.dist.php 配置文件。",
+    fixerChanged: "文件在检查期间已更改，请重新执行。",
+    fixerClean: "项目 PHP CS Fixer 未报告该文件有待修复的差异。",
+    fixerError: "项目 PHP CS Fixer 执行失败：{0}",
     moveMemberTarget: "将成员移动到类（完整限定类名）",
     moveMemberUnavailable: "无法安全移动此成员。请选择公开静态方法和现有目标类。",
     moveMemberPreviewTitle: "将 {0} 移动到 {1}",
