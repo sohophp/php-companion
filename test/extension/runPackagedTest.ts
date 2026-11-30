@@ -146,7 +146,7 @@ exit($status);
       'extensions.autoUpdate': false,
       'update.mode': 'none',
       ...(externalExtensions && process.env.PHP_COMPANION_PHP_EXECUTABLE
-        ? { 'php.validate.executablePath': process.env.PHP_COMPANION_PHP_EXECUTABLE } : {}),
+        ? { 'php.validate.enable': true, 'php.validate.executablePath': process.env.PHP_COMPANION_PHP_EXECUTABLE } : {}),
       ...(process.env.PHP_COMPANION_TEST_LEGACY_PROFILE === '1' ? {
         'phpCompanion.rename.syncFileName': 'never',
         'phpCompanion.pasteImports.mode': 'off',
