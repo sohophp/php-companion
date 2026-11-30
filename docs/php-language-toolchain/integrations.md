@@ -13,7 +13,7 @@
 | HTML/CSS/JS/TS | VS Code 内建语言服务 | PHP 混合文件适用范围实测；Twig 内嵌区域继续由 twig-plus 处理 |
 | Twig | `sohophp.twig-plus` | 长期唯一模板语言实现 |
 | Symfony/Doctrine 增强 | SoPHP 自研组件 | 首发使用静态、可证明的框架事实；`Symfony.language-tools` 0.20.1/0.20.2 均因普通 PHP Rename 冲突退出受支持组合 |
-| PHP 格式化 | `junstyle.php-cs-fixer` | 已有组合继续验证，长期复用 |
+| PHP 格式化 | SoPHP | 默认使用内置排版，可选用 PHP CS Fixer 项目规则 |
 | 调试 | `xdebug.php-debug` | 验证现有组合、版本和运行时配置 |
 | PHPUnit/Pest | 项目 CLI | 当前 Pack 默认测试入口；`recca0120.vscode-phpunit` 3.9.40 在完整组合的测试文件 Rename 后曾读取旧路径并抛错，已移出默认安装。测试视图须在修复后重新通过组合门禁 |
 | 编辑约定 | `EditorConfig.EditorConfig` | 保留，验证与 formatter 的规则一致性 |
@@ -65,29 +65,18 @@ PHP LS 的 `phpCompanion/interop/contexts` 返回握手、上下文和有界公�
 
 ## PHP 格式化
 
-选用 `junstyle.php-cs-fixer`，对应引擎 PHP CS Fixer。现有 Companion 扩展包已采用该扩展，继续复用。
-
-配置示例（用户/项目显式采用，不由语言服务器自动写入）：
+由 SoPHP 注册 PHP 文档和选区格式化。以下配置启用保存时格式化，使用内置排版。
 
 ```json
 {
   "[php]": {
-    "editor.defaultFormatter": "junstyle.php-cs-fixer",
+    "editor.defaultFormatter": "sohophp.php-companion",
     "editor.formatOnSave": true
-  },
-  "php-cs-fixer.onsave": false,
-  "php-cs-fixer.allowRisky": false,
-  "php-cs-fixer.formatHtml": false
+  }
 }
 ```
 
-采用 VS Code formatOnSave 单一保存入口，关闭插件独立 onsave，避免双重执行。PHP LSP 不注册 formatting Provider；Twig 格式化继续由 twig-plus 负责。混合 PHP/HTML 文件明确验证处理范围，不顺带改写 Twig。
-
-优先使用项目锁定的 fixer 与规则。Winstar 的本地 `.vscode/php-cs-fixer-project` 包装器明确调用 `bin/php-runtime`，工作区将该可执行路径交给插件；可复制的脚本内容记录在 Winstar `bin/README.md`。插件配置值使用可执行路径，不拼接未经支持的 shell 命令字符串。不依赖系统默认 PHP。旧项目目标版本与 fixer 运行时分离，禁止默认启用语言迁移规则。
-
-当前 Marketplace 扩展 0.3.21 自带的 PHP CS Fixer PHAR 只接受到 PHP 8.3，在 Winstar PHP 8.5.9 下实测会拒绝启动。Winstar 项目锁定的 PHP CS Fixer 3.95.22 经包装器运行成功，因此该项目不得回退到扩展内置 PHAR，也不得用 `ignorePHPVersion` 掩盖版本不兼容。
-
-验收包含手动/保存格式化、失败不损坏文档、撤销、中文/CRLF、带空格路径、WSL、规则配置加载和旧 PHP 语法兼容。插件实际使用的引擎版本须记录；不能因引擎上游支持新 PHP 就假定扩展内置 PHAR 同样支持。
+需要沿用项目规则时，可将 `phpCompanion.formatting.engine` 设为 `fixer`，并通过 `phpCompanion.formatting.fixerPhpExecutable` 指定运行时。项目语法版本与 Fixer 运行时分别配置。相关设置和命令见 [SoPHP PHP 格式化](php-formatting.md)。Twig 格式化由 TwigPlus 提供。
 
 ## 调试与测试
 

@@ -29,7 +29,7 @@
 
 当前 0.4.12 三份 VSIX 可从[同一 GitHub Release](https://github.com/sohophp/php-companion/releases/tag/v0.4.12)取得；外部成员的实际版本仍以安装环境为准。[较早私有候选记录](reports/open-source-pack-047-postfreeze-alpha-2026-09-27.md)仅用于复现当时的组合。
 
-当前成员清单可直接在 [Pack manifest](../../packages/php-companion-extension-pack/package.json) 核对：`sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.twig-plus`、`redhat.vscode-yaml`、`redhat.vscode-xml`、`xdebug.php-debug`、`EditorConfig.EditorConfig`、`eiminsasete.apacheconf-snippets`、`neilbrayfield.php-docblocker`。Apache Conf Snippets 依赖的 Apache 语法扩展由其自身安装。冻结试用版本记录在 [Profile 清单](../../test/extension/open-source-profile.extensions.json)；该文件用于复核，不会锁住 Pack 安装时的 Marketplace 版本。
+当前成员清单可直接在 [Pack manifest](../../packages/php-companion-extension-pack/package.json) 核对：`sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.twig-plus`、`redhat.vscode-yaml`、`redhat.vscode-xml`、`xdebug.php-debug`、`EditorConfig.EditorConfig`、`eiminsasete.apacheconf-snippets`。Apache Conf Snippets 依赖的 Apache 语法扩展由其自身安装。冻结试用版本记录在 [Profile 清单](../../test/extension/open-source-profile.extensions.json)；该文件用于复核，不会锁住 Pack 安装时的 Marketplace 版本。
 
 | 日常任务 | 当前所有者 | 进入首批使用的条件 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 | JSON、HTML、CSS、JavaScript、TypeScript | VS Code 内建语言服务 | 不另装重复的基础语言服务器；PHP 混合文件另行检验 |
 | Git、终端与 Composer 命令 | VS Code 内建 Git/终端及项目 Composer CLI | 依赖安装和脚本继续由项目自身管理，SoPHP 读取 Composer 事实，不另造包管理器 |
 | PHP 格式化 | SoPHP | 内置 PhpStorm 排版样式可直接使用。已有 Fixer 配置的项目可选择规则引擎 |
-| PHPDoc 注释生成与标签补全 | PHP DocBlocker | 只负责写注释；SoPHP 负责解析生成的 PHPDoc 类型。PHP 7.2/8.5 的隔离 Profile 已验证常用函数与 `@param` 生成 |
+| PHPDoc 注释编辑 | SoPHP | 按原生签名生成注释、补全标签及缺失参数，并按需同步。可选安装 PHP DocBlocker 使用其模板 |
 | 调试、测试 | PHP Debug + 项目 PHPUnit/Pest CLI | 项目已配置相应 Xdebug、PHPUnit/Pest；执行 PHP 路径、工作目录及 Remote 映射须正确 |
 | 编辑约定、Apache 配置 | EditorConfig + Apache Conf Snippets | 保留现有 Pack 成员；Apache 配置语法由其依赖扩展提供 |
 
@@ -57,7 +57,7 @@
 | 默认移出，保留可选评估 | PHPUnit & Pest Test Explorer | 原版 3.9.40 的旧路径错误在已配置项目复现；当前测试由项目 CLI 执行，修复版须重过组合门禁 |
 | 保留在 Pack | EditorConfig | 提供项目级缩进和换行约定 |
 | 保留在 Pack | Apache Conf Snippets | 用户要求的 Apache 配置片段；其 `mrmlnc.vscode-apache` 依赖由扩展自身声明，Pack 不重复列入 |
-| 保留在 Pack | PHP DocBlocker | [完整成员 Profile 的 PHP 7.2/8.5 宿主门禁](reports/php-docblocker-composition-2026-09-24.md)中 `/**` 生成项和 `@param` 标签各只有一个；生成注释由 SoPHP 解析，超出已测语法的结果继续观察 |
+| 可选安装 | PHP DocBlocker | [完整成员 Profile 的 PHP 7.2/8.5 宿主门禁](reports/php-docblocker-composition-2026-09-24.md)中 `/**` 生成项和 `@param` 标签各只有一个；生成注释由 SoPHP 解析，超出已测语法的结果继续观察 |
 | 单独试用 | 项目自选 PHPStan | 需要项目分析配置和兼容运行时；暂不自动安装 |
 | 不纳入 | 额外通用 PHP Language Server、Symfony Language Tools | 前者会造成 PHP 能力所有者冲突；后者已有普通 PHP Rename 冲突证据 |
 
@@ -76,7 +76,7 @@ SoPHP Core 与 Pack 还默认把 PHP 加入 `emmet.excludeLanguages`，避免在
 
 其他候选也走同一门禁：明确能补哪段工作流、许可与维护、PHP/VS Code/WSL 兼容性、唯一能力所有者、自动和真实操作证据、失败后的回退。Symfony Language Tools 0.20.1/0.20.2 已在普通 PHP Rename 中发生 Provider 冲突，目前不进入受支持组合；不能因为它能补部分路由能力就绕过冲突结果。
 
-PHP DocBlocker 已通过 PHP 7.2/8.5 的隔离完整成员 Profile 门禁，当前 `21977ee1` 私有候选包含它；用户机器已安装的旧 0.4.5 不会自动获得该成员。PHPStan 更适合作为显式启用的项目分析入口。数据库管理、容器和 HTTP 客户端可由用户按项目选择，不作为通用 PHP 编码闭环的默认依赖；没有通过组合门禁的候选不写成“稳定成员”。
+PHP DocBlocker 已通过 PHP 7.2/8.5 的隔离完整成员 Profile 门禁，历史 `21977ee1` 私有候选包含它；用户机器已安装的旧 0.4.5 不会自动获得该成员。PHPStan 更适合作为显式启用的项目分析入口。数据库管理、容器和 HTTP 客户端可由用户按项目选择，不作为通用 PHP 编码闭环的默认依赖；没有通过组合门禁的候选不写成“稳定成员”。
 
 ## 从安装到日常使用
 
@@ -125,7 +125,7 @@ PHP DocBlocker 已通过 PHP 7.2/8.5 的隔离完整成员 Profile 门禁，当�
 
 ## 当前整理结论与进入 Core 的顺序
 
-Pack 的成员和默认设置已与 [manifest 单元检查](../../test/unit/extension-pack.test.ts)及冻结 Profile 清单对齐；Apache Conf Snippets 和 PHP DocBlocker 已纳入，Recommended Pack 不再维护。已移出组合的 Symfony Language Tools 设置也从 Pack 默认值和组合测试中清除，见[本轮整理记录](reports/open-source-pack-core-start-2026-09-24.md)。PHPStan 保持可选。[同批私有 Alpha 候选 21977ee1](reports/alpha-21977ee1-packaged-profile-2026-09-25.md)包含当前 10 项 Pack 清单并通过隔离 Linux 安装宿主；候选冻结后完成的 Core 改动仍只在源码和源码宿主中，须待下一次候选冻结才能进行安装验收。WSL Remote、跨平台及持续使用门槛仍开放。
+Pack 的成员和默认设置已与 [manifest 单元检查](../../test/unit/extension-pack.test.ts)及冻结 Profile 清单对齐；Apache Conf Snippets 已纳入，PHPDoc 的基础编辑能力随 SoPHP Core 交付，Recommended Pack 不再维护。已移出组合的 Symfony Language Tools 设置也从 Pack 默认值和组合测试中清除，见[本轮整理记录](reports/open-source-pack-core-start-2026-09-24.md)。PHPStan 保持可选。[同批私有 Alpha 候选 21977ee1](reports/alpha-21977ee1-packaged-profile-2026-09-25.md)包含当时的 10 项 Pack 清单并通过隔离 Linux 安装宿主；候选冻结后完成的 Core 改动仍只在源码和源码宿主中，须待下一次候选冻结才能进行安装验收。WSL Remote、跨平台及持续使用门槛仍开放。
 
 当前 10 项源码组合的 C3 宿主已通过（`/tmp/sophp-c3-pack-10-configured-20260925.log`，退出码 0）：在不含 PHPUnit 扩展的冻结外部目录、独立临时 Composer 项目和隔离 VS Code Profile 中加载 Core、Symfony、Pack 源码，无需生成 VSIX。日常组合源码宿主也通过（`/tmp/sophp-pack-10-source-cli-config-20260925.log`，退出码 0），实际执行项目 PHPUnit CLI，并检查格式化、Twig/YAML/XML 与调试入口。这些自动门禁仍不能替代下一次候选的 VSIX 安装和 WSL Remote 验收。
 

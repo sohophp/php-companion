@@ -17,7 +17,7 @@ export async function run(): Promise<void> {
   const packProfile = process.env.PHP_COMPANION_TEST_C1_OPEN_SOURCE_PROFILE === '1';
   const requiredExtensions = ['sohophp.php-companion', 'sohophp.php-companion-symfony', 'sohophp.php-companion-open-source-pack',
     'sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-    'editorconfig.editorconfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker'];
+    'editorconfig.editorconfig', 'eiminsasete.apacheconf-snippets'];
   if (packProfile) {
     for (const id of requiredExtensions) assert.ok(vscode.extensions.getExtension(id), `Missing Pack member: ${id}`);
     assert.ok(!vscode.extensions.getExtension('bmewburn.vscode-intelephense-client')

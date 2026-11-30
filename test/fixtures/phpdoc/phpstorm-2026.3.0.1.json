@@ -1,0 +1,26 @@
+{
+  "build": "PS-263.7307.352",
+  "target": "8.2",
+  "trigger": "/** + Enter",
+  "fixtures": [
+    {
+      "file": "Authoring.php",
+      "declarations": [
+        "function fetch",
+        "function describe"
+      ],
+      "input": "<?php\n\nnamespace Project;\nuse Vendor\\Record as Item;\n\nfunction fetch(Item $data, $limit = 20): bool\n{\n    return true;\n}\n\nfunction describe($enabled = true)\n{\n    if (!$enabled) {\n        throw new \\InvalidArgumentException();\n    }\n    return 'available';\n}\n",
+      "expected": "<?php\n\nnamespace Project;\nuse Vendor\\Record as Item;\n\n/**\n * @param Item $data\n * @param $limit\n * @return bool\n */\nfunction fetch(Item $data, $limit = 20): bool\n{\n    return true;\n}\n\n/**\n * @param $enabled\n * @return string\n */\nfunction describe($enabled = true)\n{\n    if (!$enabled) {\n        throw new \\InvalidArgumentException();\n    }\n    return 'available';\n}\n"
+    },
+    {
+      "file": "Members.php",
+      "declarations": [
+        "class Members",
+        "private string",
+        "public function"
+      ],
+      "input": "<?php\n\nclass Members\n{\n\n    private string $name;\n\n\n    public function __construct(int $count)\n    {\n    }\n}\n",
+      "expected": "<?php\n\n/**\n * \n */\nclass Members\n{\n    /**\n     * @var string\n     */\n    private string $name;\n\n    /**\n     * @param int $count\n     */\n    public function __construct(int $count)\n    {\n    }\n}\n"
+    }
+  ]
+}

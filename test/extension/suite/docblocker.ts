@@ -1,3 +1,4 @@
+import { verifyPhpDocAuthoring } from './phpdocAuthoring';
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 
@@ -16,8 +17,8 @@ export async function run(): Promise<void> {
   assert.ok(!vscode.extensions.getExtension('recca0120.vscode-phpunit'),
     'The default Open Source Pack loaded the excluded PHPUnit test provider.');
   const pack = vscode.extensions.getExtension('sohophp.php-companion-open-source-pack');
-  assert.ok((pack?.packageJSON.extensionPack as string[] | undefined)?.includes('neilbrayfield.php-docblocker'),
-    'The source Pack manifest did not include PHP DocBlocker.');
+  assert.ok(!(pack?.packageJSON.extensionPack as string[] | undefined)?.includes('neilbrayfield.php-docblocker'),
+    'The Pack should allow separate installation of PHP DocBlocker.');
   assert.strictEqual(docblocker.packageJSON.version, '2.7.0');
   const phpVersion = process.env.PHP_COMPANION_TEST_DOCBLOCKER_PHP_VERSION ?? '8.5';
   assert.strictEqual(vscode.workspace.getConfiguration('phpCompanion', root.uri).get('phpVersion'), phpVersion);
@@ -276,4 +277,5 @@ function inspectMissingShape(array $data): void { $data['item']->item; $data['it
   assert.match(flowDocument.getText(argumentDiagnostics()[0]!.range), /\$data\['item'\]/u);
   console.log('C2 generated PHPDoc type flow: AlphaDocItem → BetaDocItem, completion/hover/definition updated');
   console.log('PHP DocBlocker 2.7.0 + SoPHP: one generator, typed param/return, no PHPDoc conflict.');
+  await verifyPhpDocAuthoring(true);
 }

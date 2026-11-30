@@ -38,11 +38,7 @@
     "onCommand:phpCompanion.selectPhpVersion",
     "onCommand:phpCompanion.new.class",
     "onCommand:phpCompanion.importClass",
-    "onCommand:phpCompanion.optimizeImports",
-    "onCommand:php-cs-fixer.fix",
-    "onCommand:php-cs-fixer.diff",
-    "onCommand:php-cs-fixer.fix2",
-    "onCommand:php-cs-fixer.showOutput"
+    "onCommand:phpCompanion.optimizeImports"
   ],
   "main": "./dist/extension.js",
   "files": [
@@ -282,6 +278,18 @@
         "enablement": "isWorkspaceTrusted && editorLangId == php"
       },
       {
+        "command": "phpCompanion.generatePhpDoc",
+        "title": "%command.generatePhpDoc%",
+        "category": "SoPHP",
+        "enablement": "editorLangId == php && !editorReadonly"
+      },
+      {
+        "command": "phpCompanion.syncPhpDoc",
+        "title": "%command.syncPhpDoc%",
+        "category": "SoPHP",
+        "enablement": "editorLangId == php && !editorReadonly"
+      },
+      {
         "command": "phpCompanion.applyProjectFixer",
         "title": "%command.applyProjectFixer%",
         "category": "SoPHP",
@@ -310,6 +318,11 @@
         "command": "phpCompanion.safeRename",
         "key": "shift+f6",
         "when": "editorTextFocus && editorLangId == php && !editorReadonly && !isInDiffEditor && phpCompanion.safeRenameAvailable && config.phpCompanion.rename.enabled"
+      },
+      {
+        "command": "phpCompanion.phpDocEnter",
+        "key": "enter",
+        "when": "editorTextFocus && editorLangId == php && !editorReadonly && !inSnippetMode && !editorHasSelection && phpCompanion.phpDocEnterAvailable && config.phpCompanion.phpDoc.enterToGenerate"
       }
     ],
     "menus": {
@@ -375,6 +388,16 @@
           "command": "phpCompanion.copy.classReference",
           "when": "editorLangId == php",
           "group": "phpCompanion@3"
+        },
+        {
+          "command": "phpCompanion.generatePhpDoc",
+          "when": "editorLangId == php && !editorReadonly",
+          "group": "phpCompanion@4"
+        },
+        {
+          "command": "phpCompanion.syncPhpDoc",
+          "when": "editorLangId == php && !editorReadonly",
+          "group": "phpCompanion@5"
         }
       ]
     },
@@ -799,6 +822,140 @@
           "scope": "resource",
           "description": "%config.formatting.continuationIndent%"
         },
+        "phpCompanion.phpDoc.enterToGenerate": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": true,
+          "description": "%config.phpDoc.enterToGenerate%"
+        },
+        "phpCompanion.phpDoc.style": {
+          "type": "object",
+          "scope": "resource",
+          "default": {},
+          "description": "%config.phpDoc.style%",
+          "properties": {
+            "gap": {
+              "type": "boolean"
+            },
+            "returnGap": {
+              "type": "boolean"
+            },
+            "defaultType": {
+              "type": "string"
+            },
+            "returnVoid": {
+              "type": "boolean"
+            },
+            "extra": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "useShortNames": {
+              "type": "boolean"
+            },
+            "qualifyClassNames": {
+              "type": "boolean"
+            },
+            "alignParams": {
+              "type": "boolean"
+            },
+            "alignReturn": {
+              "type": "boolean"
+            },
+            "varDescription": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "paramDescription": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "returnDescription": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "functionTemplate": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  },
+                  "gapBefore": {
+                    "type": "boolean"
+                  },
+                  "gapAfter": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "classTemplate": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  },
+                  "gapBefore": {
+                    "type": "boolean"
+                  },
+                  "gapAfter": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "propertyTemplate": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  },
+                  "gapBefore": {
+                    "type": "boolean"
+                  },
+                  "gapAfter": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "author": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              }
+            },
+            "editableTypes": {
+              "type": "boolean"
+            },
+            "preset": {
+              "type": "string",
+              "enum": [
+                "sophp",
+                "phpstorm"
+              ]
+            }
+          }
+        },
         "phpCompanion.formatting.engine": {
           "type": "string",
           "enum": [
@@ -846,13 +1003,38 @@
           "description": "%config.formatting.fixerAllowRisky%"
         },
         "phpCompanion.formatting.fixerFormatHtml": {
-          "type": [
-            "boolean",
-            "null"
-          ],
+          "type": ["boolean", "null"],
           "default": null,
           "scope": "resource",
           "description": "%config.formatting.fixerFormatHtml%"
+        },
+        "phpCompanion.formatting.fixerOnType": {
+          "type": "array",
+          "items": { "enum": [";", "}"] },
+          "uniqueItems": true,
+          "default": [],
+          "scope": "resource",
+          "description": "%config.formatting.fixerOnType%"
+        },
+        "phpCompanion.formatting.fixerExclude": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "description": "%config.formatting.fixerExclude%"
+        },
+        "phpCompanion.formatting.fixerPathMode": {
+          "type": "string",
+          "enum": ["intersection", "override"],
+          "default": "intersection",
+          "scope": "resource",
+          "description": "%config.formatting.fixerPathMode%"
+        },
+        "phpCompanion.formatting.fixerIgnorePhpVersion": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "%config.formatting.fixerIgnorePhpVersion%"
         },
         "phpCompanion.formatting.nativeStyle": {
           "type": "string",
@@ -870,42 +1052,43 @@
   "extensionDependencies": [],
   "extensionPack": [],
   "dependencies": {
-    "@php-companion/plugin-api": "workspace:*",
-    "@php-companion/runtime-probe": "workspace:*",
+    "@php-companion/language-spec": "workspace:*",
     "@php-companion/parser": "workspace:*",
+    "@php-companion/phpdoc": "workspace:*",
+    "@php-companion/plugin-api": "workspace:*",
     "@php-companion/project": "workspace:*",
     "@php-companion/provider-symfony-routes": "workspace:*",
     "@php-companion/provider-symfony-services": "workspace:*",
     "@php-companion/refactor": "workspace:*",
-    "@php-companion/language-spec": "workspace:*",
+    "@php-companion/runtime-probe": "workspace:*",
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.1",
     "@changesets/cli": "^2.29.7",
+    "@eslint/js": "^9.39.1",
+    "@prettier/plugin-php": "0.26.0",
+    "@types/js-beautify": "1.14.3",
     "@types/node": "^22.15.0",
     "@types/vscode": "^1.100.0",
+    "@types/yauzl": "^2.10.3",
     "@typescript-eslint/eslint-plugin": "^8.46.2",
     "@typescript-eslint/parser": "^8.46.2",
     "@vscode/test-electron": "^3.0.0",
     "@vscode/vsce": "^3.9.2",
-    "@types/yauzl": "^2.10.3",
+    "diff": "8.0.3",
+    "editorconfig": "3.0.2",
     "esbuild": "^0.28.1",
     "eslint": "^9.39.1",
+    "fast-xml-parser": "5.11.1",
+    "js-beautify": "2.0.3",
+    "minimatch": "^10.2.5",
+    "php-parser": "3.7.0",
+    "prettier": "3.6.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.64.0",
     "vitest": "^4.1.10",
-    "yauzl": "^3.2.0",
-    "minimatch": "^10.2.5",
     "web-tree-sitter": "^0.26.11",
-    "@prettier/plugin-php": "0.26.0",
-    "diff": "8.0.3",
-    "php-parser": "3.7.0",
-    "prettier": "3.6.2",
-    "@types/js-beautify": "1.14.3",
-    "editorconfig": "3.0.2",
-    "fast-xml-parser": "5.11.1",
-    "js-beautify": "2.0.3"
+    "yauzl": "^3.2.0"
   },
   "packageManager": "pnpm@11.8.0+sha512.c1f5e7c4cb241c8f174b743851d82f42b802324afc8b0f116b96adb15aa06664948dde36960a3ba1079ba5b4b29dd0140135b94b5b5f5263592249d68e555f26"
 }

@@ -66,12 +66,12 @@ describe('SoPHP manifests', () => {
     const openSource = await manifest('packages/php-companion-extension-pack/package.json');
     const extensions = await openSourceExtensions();
     expect(openSource.extensionPack).toEqual(extensions);
-    expect(openSource.extensionPack).toHaveLength(9);
-    expect(new Set(openSource.extensionPack).size).toBe(9);
+    expect(openSource.extensionPack).toHaveLength(8);
+    expect(new Set(openSource.extensionPack).size).toBe(8);
     expect(openSource.extensionPack).not.toContain('bmewburn.vscode-intelephense-client');
     expect(openSource.extensionPack).not.toContain('symfony.language-tools');
     expect(openSource.extensionPack).toContain('sohophp.php-companion-symfony');
-    expect(openSource.extensionPack).toContain('neilbrayfield.php-docblocker');
+    expect(openSource.extensionPack).not.toContain('neilbrayfield.php-docblocker');
     expect(openSource.extensionPack).not.toContain('recca0120.vscode-phpunit');
     expect(openSource.contributes).toBeDefined();
     const defaults = (openSource.contributes as { configurationDefaults?: Record<string, unknown> }).configurationDefaults;

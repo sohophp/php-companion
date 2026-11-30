@@ -1047,7 +1047,7 @@ export async function run(): Promise<void> {
     const pack = vscode.extensions.getExtension('sohophp.php-companion-open-source-pack');
     assert.ok(pack, 'C3 Open Source Profile did not load the Pack');
     const members = pack.packageJSON.extensionPack as string[];
-    assert.strictEqual(members.length, 9, 'C3 Open Source Profile did not use the current 9-member Pack');
+    assert.strictEqual(members.length, 8, 'C3 Open Source Profile did not use the current 8-member Pack');
     for (const id of members) assert.ok(vscode.extensions.getExtension(id), `C3 Open Source Profile is missing ${id}`);
     assert.ok(!vscode.extensions.getExtension('bmewburn.vscode-intelephense-client'),
       'C3 Open Source Profile has a second general PHP language server');

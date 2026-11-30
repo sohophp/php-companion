@@ -36,7 +36,11 @@ Select PHP with `SoPHP: Select PHP Version` or set the target and executable in 
 
 On-demand indexing is the default. The progressive mode prepares reference data in the background. When a search cannot establish complete results, SoPHP shows the reason in the status bar and records the details in its output channel.
 
-SoPHP includes PHP document and selection formatting. Choose **Format Document With… → SoPHP** and enable `editor.formatOnSave` for PHP if desired. The built-in PhpStorm style reads project `.editorconfig` and `.idea/codeStyles/Project.xml` settings. It follows the project's PHP target and defaults to a line width of 120 (`phpCompanion.formatting.printWidth`). SoPHP Dev Pack selects SoPHP as the PHP formatter. Select `phpCompanion.formatting.engine: fixer` to use PHP CS Fixer rules in Format Document or Format on Save. SoPHP uses the project's Composer installation when available and ships a verified release for offline use. **SoPHP: Preview Project PHP CS Fixer Changes** opens a diff without writing the file. The CLI entry `node <extension>/dist/phpFixerCli.js check` preserves PHP CS Fixer arguments and exit codes. See the project rules and runtime setup in [PHP formatting](docs/php-language-toolchain/php-formatting.md).
+SoPHP checks PHP syntax with the CLI that matches each project's target version, including in mixed-version workspaces. It checks saved files by default. Set `php.validate.run` to `onType` for live CLI checks. If no matching CLI is available, configure `phpCompanion.phpExecutablePath` for the project. SoPHP's language-server diagnostics remain available independently. An explicit `php.validate.enable: true` switches back to the VS Code built-in validator, and an explicit `false` turns off CLI syntax checks.
+
+Type `/**` on a separate line above a declaration and press Enter, or run **SoPHP: Generate PHPDoc**. **Sync PHPDoc with Signature** adds missing tags while retaining descriptions and refined types. Optional PHP DocBlocker supplies automatic snippets when enabled.
+
+SoPHP includes PHP document and selection formatting. Choose **Format Document With… → SoPHP** and enable `editor.formatOnSave` for PHP if desired. The built-in PhpStorm style reads project `.editorconfig` and `.idea/codeStyles/Project.xml` settings. It follows the project's PHP target and defaults to a line width of 120 (`phpCompanion.formatting.printWidth`). SoPHP Dev Pack selects SoPHP as the PHP formatter. Select `phpCompanion.formatting.engine: fixer` to use PHP CS Fixer rules in Format Document or Format on Save. SoPHP uses the project's existing `vendor/bin/php-cs-fixer` when available and ships a verified PHAR for offline use. **SoPHP: Preview Project PHP CS Fixer Changes** opens a diff without writing the file. The CLI entry `node <extension>/dist/phpFixerCli.js check` preserves PHP CS Fixer arguments and exit codes. See the project rules and runtime setup in [PHP formatting](docs/php-language-toolchain/php-formatting.md).
 
 Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run PHPUnit and Pest through the project CLI. Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
 
@@ -48,6 +52,8 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 
 在 VS Code 中开发 PHP 项目时，推荐通过 SoPHP Dev Pack（SoPHP 开发套件）一起安装 SoPHP、SoPHP Symfony、TwigPlus、格式化器和调试工具。套件默认启用 SoPHP 语言服务器，PHPUnit/Pest 通过项目命令行运行。[在 VS Code Marketplace 获取 SoPHP Dev Pack](https://marketplace.visualstudio.com/items?itemName=sohophp.php-companion-open-source-pack)
 
+在 PHP 声明上方单独输入 `/**` 后按 Enter，或执行 **SoPHP：生成 PHPDoc**。按 Tab 编辑说明及缺失的参数类型。在注释中输入 `@` 可选标签，输入 `@param 类型 $` 可补全尚未记录的参数。**按签名同步 PHPDoc** 会补齐缺失标签并保留原有说明和精细类型。项目可通过 `phpCompanion.phpDoc.style` 设置模板和对齐。若已启用 PHP DocBlocker，自动生成与标签候选交由该扩展提供，SoPHP 的显式命令仍可用。
+
 单独安装 SoPHP 即可格式化 PHP 文档或选区。通过“使用…格式化文档”选择 **SoPHP**，也可以在 PHP 的编辑器设置中将 `editor.defaultFormatter` 设为 `sohophp.php-companion` 并开启 `editor.formatOnSave`。缩进跟随编辑器设置，首选行宽为 120，可通过 `phpCompanion.formatting.printWidth` 调整。内置规则覆盖类和方法的大括号、控制结构、参数列表与链式调用，支持注释中的 `@formatter:off` 和 `@formatter:on`。
 
 内置格式化跟随当前文档所属项目的 SoPHP 目标 PHP 版本。在 `phpCompanion.formatting` 下，可开启 `alignArrayArrows` 对齐连续简单键的箭头，使用 `keepChainBreaks` 保留手动链式换行，通过 `wrapArguments` 选择按行宽折行（`auto`）或每项一行（`onePerLine`）。`continuationIndent` 设置续行缩进列数，默认 0 表示跟随编辑器。PHP 8.6 项目使用排版引擎最高支持的 8.5 风格选项。
@@ -55,6 +61,8 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 内置 PhpStorm 风格支持读取项目 `.editorconfig` 和 `.idea/codeStyles/Project.xml`。在受信任的项目中，将 `phpCompanion.formatting.engine` 设为 `fixer`，可在整文件格式化和保存时运行 PHP CS Fixer 规则。SoPHP 优先使用项目的 Composer 版本，并随安装包提供经过校验的版本供离线使用。**SoPHP：预览项目 PHP CS Fixer 修复差异** 可只查看差异，遵守项目排除范围。[项目规则及 CI 用法](docs/php-language-toolchain/php-formatting.md)
 
 名称已更新为 SoPHP。为了让现有安装与设置继续生效，Marketplace 扩展 ID `sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.php-companion-open-source-pack`，以及 `phpCompanion.*` 配置键和命令 ID 保持原值；包名、仓库路径和历史发布文件名也保持原值。旧版变更记录与验收报告保留发布当时的名称。
+
+SoPHP 按项目选择与目标版本匹配的 PHP CLI 检查语法，同一工作区可以同时打开不同版本的项目。默认检查已保存的文件。将 `php.validate.run` 设为 `onType` 可实时检查。找不到匹配的 CLI 时，可在项目中设置 `phpCompanion.phpExecutablePath`，SoPHP 语言服务器诊断仍独立运行。显式设置 `php.validate.enable: true` 可切回 VS Code 内置校验器，显式设为 `false` 可关闭 CLI 语法检查。
 
 当前版本化内建规格已完整覆盖 PHP SPL 函数、十七种 SPL 适配/高级迭代器、四种 SPL 目录迭代器、Strings 与 Filesystem 官方可调用目录；类关系和 autoload 集合、模式相关字符串/正则/目录迭代结果、树格式化结果、CSV/list、locale/stat shape、resource 和失败返回会进入 Signature Help、返回传播及 Definition。
 

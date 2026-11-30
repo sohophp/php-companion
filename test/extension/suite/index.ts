@@ -1,3 +1,4 @@
+import { verifyPhpDocAuthoring } from './phpdocAuthoring';
 import * as assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import * as vscode from 'vscode';
@@ -632,9 +633,8 @@ async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promi
     'redhat.vscode-yaml',
     'redhat.vscode-xml',
     'xdebug.php-debug',
-    'neilbrayfield.php-docblocker',
     'editorconfig.editorconfig',
-    'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker',
+    'eiminsasete.apacheconf-snippets',
   ];
   for (const id of extensionIds) assert.ok(vscode.extensions.getExtension(id), `${id} is missing from the Open Source Profile`);
   if (process.env.PHP_COMPANION_TEST_TWIG_PLUS_PATH) {
@@ -1144,7 +1144,7 @@ async function verifyOpenSourceRealVendorFeedback(workspace: vscode.WorkspaceFol
     await api.requestLanguageServer!('phpCompanion/testQueryTimings', { reset: true }) as Record<string, number[]>;
   const project = vscode.Uri.joinPath(workspace.uri, 'real-vendor');
   const externalMembers = ['sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-    'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker'];
+    'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets'];
   const presentExternalMembers = externalMembers.filter((id) => vscode.extensions.getExtension(id));
   await vscode.workspace.fs.stat(vscode.Uri.joinPath(project, 'vendor', 'autoload.php'));
   const noiseFiles = Number(process.env.PHP_COMPANION_TEST_PROFILE_REAL_VENDOR_NOISE);
@@ -1428,6 +1428,7 @@ export async function run(): Promise<void> {
       'Core-only profile unexpectedly loaded SoPHP Symfony');
     const folder = vscode.workspace.workspaceFolders?.[0]; assert.ok(folder, 'Fixture workspace was not opened');
     await verifyBuiltinPhpFormatting();
+    await verifyPhpDocAuthoring(false);
     await verifyBuiltinDocumentation();
     const servicesUri = vscode.Uri.joinPath(folder.uri, 'config', 'services.yaml');
     const document = await vscode.workspace.openTextDocument(servicesUri); const source = document.getText();
