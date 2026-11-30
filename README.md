@@ -36,7 +36,7 @@ Select PHP with `SoPHP: Select PHP Version` or set the target and executable in 
 
 On-demand indexing is the default. The progressive mode prepares reference data in the background. When a search cannot establish complete results, SoPHP shows the reason in the status bar and records the details in its output channel.
 
-SoPHP includes PHP document and selection formatting. Choose **Format Document With… → SoPHP** and enable `editor.formatOnSave` for PHP if desired. The formatter respects editor indentation and uses a preferred line width of 120 (`phpCompanion.formatting.printWidth`). Formatting follows the document's SoPHP project PHP target. Under `phpCompanion.formatting`, use `alignArrayArrows` for consecutive simple keys, `keepChainBreaks` for manual chain breaks, `wrapArguments` (`auto` or `onePerLine`) and `continuationIndent` (0 uses the editor indent). SoPHP Dev Pack selects PHP CS Fixer by default. To check a saved file with its Composer project's installed fixer and configuration, run **SoPHP: Preview Project PHP CS Fixer Changes**. This opens a diff without writing the file.
+SoPHP includes PHP document and selection formatting. Choose **Format Document With… → SoPHP** and enable `editor.formatOnSave` for PHP if desired. The built-in PhpStorm style reads project `.editorconfig` and `.idea/codeStyles/Project.xml` settings. It follows the project's PHP target and defaults to a line width of 120 (`phpCompanion.formatting.printWidth`). SoPHP Dev Pack selects SoPHP as the PHP formatter. Select `phpCompanion.formatting.engine: fixer` to use PHP CS Fixer rules in Format Document or Format on Save. SoPHP uses the project's Composer installation when available and ships a verified release for offline use. **SoPHP: Preview Project PHP CS Fixer Changes** opens a diff without writing the file. The CLI entry `node <extension>/dist/phpFixerCli.js check` preserves PHP CS Fixer arguments and exit codes. See the project rules and runtime setup in [PHP formatting](docs/php-language-toolchain/php-formatting.md).
 
 Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run PHPUnit and Pest through the project CLI. Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
 
@@ -52,7 +52,7 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 
 内置格式化跟随当前文档所属项目的 SoPHP 目标 PHP 版本。在 `phpCompanion.formatting` 下，可开启 `alignArrayArrows` 对齐连续简单键的箭头，使用 `keepChainBreaks` 保留手动链式换行，通过 `wrapArguments` 选择按行宽折行（`auto`）或每项一行（`onePerLine`）。`continuationIndent` 设置续行缩进列数，默认 0 表示跟随编辑器。PHP 8.6 项目使用排版引擎最高支持的 8.5 风格选项。
 
-若受信任的 Composer 项目已安装 `vendor/bin/php-cs-fixer` 并提供项目配置，可在已保存的 PHP 文件上执行 **SoPHP：预览项目 PHP CS Fixer 修复差异**。该命令按项目配置检查当前文件、遵守排除范围，在新标签页显示差异。
+内置 PhpStorm 风格支持读取项目 `.editorconfig` 和 `.idea/codeStyles/Project.xml`。在受信任的项目中，将 `phpCompanion.formatting.engine` 设为 `fixer`，可在整文件格式化和保存时运行 PHP CS Fixer 规则。SoPHP 优先使用项目的 Composer 版本，并随安装包提供经过校验的版本供离线使用。**SoPHP：预览项目 PHP CS Fixer 修复差异** 可只查看差异，遵守项目排除范围。[项目规则及 CI 用法](docs/php-language-toolchain/php-formatting.md)
 
 名称已更新为 SoPHP。为了让现有安装与设置继续生效，Marketplace 扩展 ID `sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.php-companion-open-source-pack`，以及 `phpCompanion.*` 配置键和命令 ID 保持原值；包名、仓库路径和历史发布文件名也保持原值。旧版变更记录与验收报告保留发布当时的名称。
 
@@ -192,7 +192,7 @@ SoPHP 默认接管类型声明和唯一解析类型使用点上的标准 Rename 
 
 - SoPHP 自研服务器：负责 PHP 补全、诊断、类型、符号导航和安全重构；当前由 SoPHP Dev Pack 默认启用。
 - PHP Debug：Xdebug 调试。
-- SoPHP 内置 PHP 文档及选区格式化；Dev Pack 默认选用 PHP CS Fixer。
+- SoPHP 内置 PHP 文档及选区格式化；Dev Pack 默认使用 SoPHP 的 PhpStorm 排版样式。
 - 项目 PHPUnit/Pest CLI：默认测试执行；测试视图扩展按项目单独评估。
 - TwigPlus：Twig 编辑体验。
 - Red Hat YAML / XML：YAML Schema 与 XML/XSD/DTD 编辑能力。

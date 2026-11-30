@@ -31,7 +31,7 @@ async function createFixture(workspace: vscode.WorkspaceFolder, name: string, so
 export async function verifyFormatterOnSave(workspace: vscode.WorkspaceFolder, configUri: vscode.Uri): Promise<void> {
   for (const fixture of [
     { name: 'src/ProfileAutoSave.php', source: '<?php\nclass  ProfileAutoSave{public function run( ):void{}}\n',
-      formatter: 'junstyle.php-cs-fixer', expected: 'class ProfileAutoSave\n{' },
+      formatter: 'sohophp.php-companion', expected: 'class ProfileAutoSave\n{' },
     { name: 'ProfileAutoSave.html.twig', source: '{%if true%}{{ value }}{%endif%}\n',
       formatter: 'sohophp.twig-plus', expected: '{% if true %}' },
   ]) {
@@ -81,7 +81,7 @@ throw new RuntimeException('SoPHP intentional format-on-save failure');
       await withFormatOnSave(document, async () => {
         const editor = await vscode.window.showTextDocument(document);
         assert.strictEqual(vscode.workspace.getConfiguration('editor', { uri: document.uri, languageId: document.languageId }).get('defaultFormatter'),
-          language === 'php' ? 'junstyle.php-cs-fixer' : 'sohophp.twig-plus');
+          language === 'php' ? 'sohophp.php-companion' : 'sohophp.twig-plus');
         const comment = language === 'php' ? '// user edit before failed save\n' : '{# user edit before failed save #}\n';
         assert.ok(await editor.edit(edit => edit.insert(document.positionAt(document.getText().length), comment)));
         const raw = source + comment; const version = document.version;

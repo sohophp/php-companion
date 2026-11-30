@@ -69,5 +69,16 @@
   "config.formatting.keepChainBreaks": "保留链式访问前已有的换行。",
   "config.formatting.wrapArguments": "按首选行宽折行，或将调用实参和声明形参逐项分行。",
   "config.formatting.continuationIndent": "参数及链式调用的续行缩进列数。零表示跟随编辑器缩进。",
-  "command.previewProjectFixer": "预览项目 PHP CS Fixer 修复差异"
+  "command.previewProjectFixer": "预览项目 PHP CS Fixer 修复差异",
+  "config.formatting.engine": "选择整文件使用内置排版引擎或 PHP CS Fixer 规则引擎。",
+  "config.formatting.fixerConfig": "PHP CS Fixer 项目配置路径。留空时查找项目配置。",
+  "config.formatting.fixerExecutable": "PHP CS Fixer 的 PHP 入口脚本或 PHAR。留空时使用 Composer 或固定发行版。",
+  "config.formatting.fixerPhpExecutable": "运行规则引擎的 PHP 可执行文件。",
+  "config.formatting.fixerRules": "项目没有 PHP CS Fixer 配置时使用的规则或规则集。",
+  "config.formatting.fixerAllowRisky": "覆盖是否允许可能改变代码行为的规则。空值沿用项目或现有设置。",
+  "config.formatting.fixerFormatHtml": "运行 PHP CS Fixer 前格式化混排文档中的 HTML。空值沿用旧插件的 formatHtml 设置。",
+  "config.formatting.nativeStyle": "内置 PHP 格式化器的排版样式。",
+  "command.applyProjectFixer": "应用项目 PHP CS Fixer 规则",
+  "command.previewFolderFixer": "预览目录内的 PHP CS Fixer 修改",
+  "command.applyFolderFixer": "应用目录内的 PHP CS Fixer 规则"
 }

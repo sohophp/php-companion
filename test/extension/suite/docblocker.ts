@@ -10,7 +10,7 @@ export async function run(): Promise<void> {
   assert.ok(docblocker, 'The isolated profile did not load PHP DocBlocker.');
   for (const id of ['sohophp.php-companion-symfony', 'sohophp.php-companion-open-source-pack', 'sohophp.twig-plus',
     'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-    'junstyle.php-cs-fixer', 'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets']) {
+    'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets']) {
     assert.ok(vscode.extensions.getExtension(id), `The isolated Pack profile is missing ${id}.`);
   }
   assert.ok(!vscode.extensions.getExtension('recca0120.vscode-phpunit'),

@@ -1,3 +1,5 @@
+import type { PhpStormStyle } from './phpStormSettings.js';
+import { applyPhpStormDefaults } from './phpStormLayout.js';
 import { applyProjectLayout } from './phpLayout.js';
 import { diffArrays } from 'diff';
 import { Engine, type Program } from 'php-parser';
@@ -9,6 +11,8 @@ import php from '@prettier/plugin-php/standalone';
 export interface FormatRequest {
   source: string;
   phpVersion: PhpVersion;
+  nativeStyle?: 'baseline' | 'phpstorm';
+  phpStorm?: PhpStormStyle;
   alignArrayArrows?: boolean;
   keepChainBreaks?: boolean;
   wrapArguments?: 'auto' | 'onePerLine';
@@ -18,6 +22,7 @@ export interface FormatRequest {
   printWidth: number;
   endOfLine: 'lf' | 'crlf';
   range?: { start: number; end: number };
+  onType?: { offset: number; character: '}' | ';' };
 }
 export interface GapEdit { start: number; end: number; text: string }
 
@@ -38,7 +43,7 @@ function projectEngine(version: PhpVersion): Engine {
   return engine;
 }
 
-function tokens(source: string, version: PhpVersion): PhpToken[] | undefined {
+export function phpTokens(source: string, version: PhpVersion): PhpToken[] | undefined {
   let offset = 0;
   let enabled = true;
   const result = [];
@@ -52,6 +57,11 @@ function tokens(source: string, version: PhpVersion): PhpToken[] | undefined {
   for (const raw of stream) {
     const [kind, value] = typeof raw === 'string' ? [raw, raw] : raw;
     if (kind === undefined || value === undefined) return undefined;
+    // php-parser can omit trivia before punctuation in named arguments.
+    if (!source.startsWith(value, offset)) {
+      offset += /^[ \t\r\n]*/u.exec(source.slice(offset))![0].length;
+      if (!source.startsWith(value, offset)) return undefined;
+    }
     const start = offset;
     offset += value.length;
     if (kind === 'T_WHITESPACE') continue;
@@ -63,7 +73,7 @@ function tokens(source: string, version: PhpVersion): PhpToken[] | undefined {
     }
     result.push({ kind, text, start, end: start + text.length, enabled });
   }
-  if (offset !== source.length) return undefined;
+  if (/[^ \t\r\n]/u.test(source.slice(offset))) return undefined;
   return result;
 }
 
@@ -84,22 +94,74 @@ function projectPlugin(version: PhpVersion): Plugin {
   return { ...php, parsers: { php: { ...php.parsers!.php!, parse } } };
 }
 
+export interface PhpTypingRequest {
+  kind: 'typingRange';
+  source: string;
+  phpVersion: PhpVersion;
+  onType: NonNullable<FormatRequest['onType']>;
+}
+
+export interface PhpSyntaxRequest {
+  kind: 'validateSyntax';
+  source: string;
+  phpVersion: PhpVersion;
+}
+
+export function validPhpSyntax(request: PhpSyntaxRequest): boolean {
+  try {
+    projectEngine(request.phpVersion).parseCode(request.source, 'document.php');
+    return true;
+  } catch { return false; }
+}
+
+export function phpTypingRange(request: PhpTypingRequest): FormatRequest['range'] {
+  const tokens = phpTokens(request.source, request.phpVersion);
+  return tokens && typingRange(tokens, request.source, request.onType);
+}
+
+function typingRange(tokens: PhpToken[], source: string, trigger: NonNullable<FormatRequest['onType']>): FormatRequest['range'] {
+  const index = tokens.findIndex(token => token.end === trigger.offset && token.kind === trigger.character && token.enabled);
+  if (index < 0) return;
+  if (trigger.character === ';') {
+    const start = source.lastIndexOf('\n', trigger.offset - 1) + 1;
+    return { start, end: trigger.offset };
+  }
+  let depth = 1;
+  for (let i = index - 1; i >= 0; i--) {
+    const token = tokens[i]!;
+    if (token.kind === '}') depth++;
+    if (['{', 'T_CURLY_OPEN', 'T_DOLLAR_OPEN_CURLY_BRACES'].includes(token.kind) && --depth === 0) {
+      if (token.kind === '{' && token.enabled) return { start: token.start, end: trigger.offset };
+      return;
+    }
+  }
+  return undefined;
+}
+
 export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
   const { source } = request;
-  const original = tokens(source, request.phpVersion);
+  const original = phpTokens(source, request.phpVersion);
   if (!original?.some(t => t.kind === 'T_OPEN_TAG' || t.kind === 'T_OPEN_TAG_WITH_ECHO')
     || original.some(t => t.kind === 'T_HALT_COMPILER')) return [];
+  if (request.onType) {
+    const range = typingRange(original, source, request.onType);
+    if (!range) return [];
+    request = { ...request, range };
+  }
+  const phpstorm = request.nativeStyle === 'phpstorm';
+  const comparableDoc = (text: string): string => text.replace(/\s+/gu, ' ').trim();
   const formatted = await format(source, {
     parser: 'php', plugins: [projectPlugin(request.phpVersion)], tabWidth: request.tabSize, useTabs: !request.insertSpaces,
     printWidth: request.printWidth, endOfLine: request.endOfLine, braceStyle: 'per-cs',
     phpVersion: request.phpVersion === '8.6' ? '8.5' : request.phpVersion, trailingCommaPHP: false,
   });
-  const layout = tokens(formatted, request.phpVersion);
+  const layout = phpTokens(formatted, request.phpVersion);
   if (!layout) return [];
   // Use the printer only for layout. Keep original quotes, commas, parentheses,
   // comments, HTML, and literal contents even when its style would rewrite them.
   const chunks = diffArrays(original, layout, {
-    comparator: (a, b) => a.kind === b.kind && (a.text === b.text || a.kind === 'T_CONSTANT_ENCAPSED_STRING'),
+    comparator: (a, b) => a.kind === b.kind && (a.text === b.text || a.kind === 'T_CONSTANT_ENCAPSED_STRING'
+      || (phpstorm && a.kind === 'T_DOC_COMMENT' && comparableDoc(a.text) === comparableDoc(b.text))),
     maxEditLength: 1024,
   });
   if (!chunks) return [];
@@ -116,7 +178,18 @@ export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
     if (!chunk.removed) j += chunk.count;
   }
 
+  const replacements = phpstorm ? applyPhpStormDefaults(projectEngine(request.phpVersion).parseCode(source, 'document.php'),
+    original, gaps, request) : new Map<number, string>();
   const edits = applyProjectLayout(original, gaps, request);
+  for (const [index, text] of replacements) {
+    const token = original[index]!;
+    if (request.range && (token.start < request.range.start || token.end > request.range.end)) {
+      replacements.delete(index);
+      continue;
+    }
+    edits.push({ start: token.start, end: token.end, text });
+  }
+  if (replacements.size) edits.sort((left, right) => left.start - right.start || left.end - right.end);
   if (!edits.length) return [];
   // A whitespace edit can merge PHP tokens or change output at a closing tag.
   // Check the actual selected edits together, including for range formatting.
@@ -126,7 +199,7 @@ export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
     parts.push(source.slice(cursor, edit.start), edit.text);
     cursor = edit.end;
   }
-  const checked = tokens(parts.join('') + source.slice(cursor), request.phpVersion);
+  const checked = phpTokens(parts.join('') + source.slice(cursor), request.phpVersion);
   return checked?.length === original.length && checked.every((t, index) =>
-    t.kind === original[index]!.kind && t.text === original[index]!.text) ? edits : [];
+    t.kind === original[index]!.kind && t.text === (replacements.get(index) ?? original[index]!.text)) ? edits : [];
 }

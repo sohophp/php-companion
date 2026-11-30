@@ -1,0 +1,6 @@
+root = true
+
+[*.php]
+indent_size = 2
+indent_style = space
+ij_php_space_after_type_cast = false

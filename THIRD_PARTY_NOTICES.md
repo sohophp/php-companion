@@ -2,6 +2,12 @@
 
 The PHP formatting worker bundles Prettier, @prettier/plugin-php, php-parser, diff and Linguist language metadata. Their license texts and notices are included in `dist/LICENSE-php-formatter.txt`.
 
+The formatter reads project settings using EditorConfig, @one-ini/wasm and fast-xml-parser. Their license texts are included in the same file.
+
+Mixed PHP/HTML formatting uses JS Beautifier. Its license is included in `dist/LICENSE-php-formatter.txt`.
+
+The extension distributes the unmodified [PHP CS Fixer 3.95.22 PHAR](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/releases/tag/v3.95.22). Licenses for PHP CS Fixer, Composer's autoloader and all dependencies identified in the PHAR are included in `resources/PHP-CS-FIXER-NOTICES.txt`.
+
 The built-in symbol documentation catalog adapts English summaries from the PHP Documentation Group's [PHP Manual](https://www.php.net/manual/en/). The source is [php/doc-en revision 32979f4fef992cd4cd3c7c33c4be414f86419b83](https://github.com/php/doc-en/tree/32979f4fef992cd4cd3c7c33c4be414f86419b83), distributed under [Creative Commons Attribution 3.0 or later](https://www.php.net/manual/en/copyright.php). SoPHP extracts the short descriptions, normalizes whitespace, and may shorten longer summaries. Each editor entry links to the corresponding manual page.
 
 The PHP grammar WebAssembly module is distributed under the MIT license from [tree-sitter-php v0.25.1](https://github.com/tree-sitter/tree-sitter-php/releases/tag/v0.25.1). The VS Code bundles include `dist/LICENSE-tree-sitter-php`, and the parser package includes `vendor/LICENSE-tree-sitter-php`.

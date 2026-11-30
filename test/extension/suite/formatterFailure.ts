@@ -9,15 +9,14 @@ export async function verifyFormatterFailureRecovery(
   await assert.rejects(async () => vscode.workspace.fs.stat(markerUri),
     (error: unknown) => error instanceof vscode.FileSystemError && error.code === 'FileNotFound',
     'The formatter failure witness must be new');
-  assert.strictEqual(vscode.workspace.getConfiguration('php-cs-fixer', document.uri).get('config'), configUri.fsPath);
+  assert.strictEqual(vscode.workspace.getConfiguration('phpCompanion.formatting', document.uri).get('fixerConfig'), configUri.fsPath);
   const originalConfig = await vscode.workspace.fs.readFile(configUri);
   const originalText = document.getText();
   const originalDisk = await vscode.workspace.fs.readFile(document.uri);
   const originalVersion = document.version;
   const originalDirty = document.isDirty;
   const failureMessage = 'SoPHP Profile intentional formatter configuration failure';
-  // A nonexistent config is silently ignored by this provider. An existing
-  // throwing config proves that a real formatter process reached the failure.
+  // A throwing configuration records that the real PHP process reached the fixture.
   const failingConfig = `<?php
 file_put_contents(__DIR__ . '/formatter-failure-observed.json', json_encode([
     'message' => '${failureMessage}', 'config' => __FILE__,

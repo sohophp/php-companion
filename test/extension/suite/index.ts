@@ -619,10 +619,10 @@ async function restoreTextFixture(uri: vscode.Uri, original: Uint8Array): Promis
 }
 
 async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promise<void> {
-  const formatterExecutable = process.env.PHP_COMPANION_FORMATTER_EXECUTABLE;
+  const formatterExecutable = process.env.PHP_COMPANION_PHP_CS_FIXER;
   const phpExecutable = process.env.PHP_COMPANION_PHP_EXECUTABLE;
   const phpunitExecutable = process.env.PHP_COMPANION_PHPUNIT_EXECUTABLE;
-  assert.ok(formatterExecutable, 'Open Source Profile test requires PHP_COMPANION_FORMATTER_EXECUTABLE');
+  assert.ok(formatterExecutable, 'Open Source Profile test requires PHP_COMPANION_PHP_CS_FIXER');
   assert.ok(phpExecutable, 'Open Source Profile test requires PHP_COMPANION_PHP_EXECUTABLE');
   assert.ok(phpunitExecutable, 'Open Source Profile test requires PHP_COMPANION_PHPUNIT_EXECUTABLE');
   const extensionIds = [
@@ -632,10 +632,9 @@ async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promi
     'redhat.vscode-yaml',
     'redhat.vscode-xml',
     'xdebug.php-debug',
-    'junstyle.php-cs-fixer',
-    'editorconfig.editorconfig',
-    'eiminsasete.apacheconf-snippets',
     'neilbrayfield.php-docblocker',
+    'editorconfig.editorconfig',
+    'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker',
   ];
   for (const id of extensionIds) assert.ok(vscode.extensions.getExtension(id), `${id} is missing from the Open Source Profile`);
   if (process.env.PHP_COMPANION_TEST_TWIG_PLUS_PATH) {
@@ -653,8 +652,8 @@ async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promi
   assert.deepStrictEqual(pack.packageJSON.extensionPack, [
     'sohophp.php-companion', 'sohophp.php-companion-symfony', 'sohophp.twig-plus',
     'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-    'junstyle.php-cs-fixer', 'EditorConfig.EditorConfig',
-    'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker',
+    'EditorConfig.EditorConfig',
+    'eiminsasete.apacheconf-snippets',
   ], 'The installed Open Source Pack did not declare the frozen extension set');
   assert.strictEqual(vscode.workspace.getConfiguration('php', workspace.uri).get('suggest.basic'), false,
     'The Open Source Pack did not disable duplicate built-in PHP suggestions');
@@ -663,7 +662,7 @@ async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promi
   assert.strictEqual(languageServer?.workspaceValue, undefined, 'The Open Source Profile explicitly overrode the SoPHP Core default');
   assert.strictEqual(vscode.workspace.getConfiguration('phpCompanion', workspace.uri).get('indexing.mode'), 'onDemand',
     'The Open Source Pack did not set the supported default indexing mode');
-  assert.strictEqual(vscode.workspace.getConfiguration('editor', { uri: workspace.uri, languageId: 'php' }).get('defaultFormatter'), 'junstyle.php-cs-fixer',
+  assert.strictEqual(vscode.workspace.getConfiguration('editor', { uri: workspace.uri, languageId: 'php' }).get('defaultFormatter'), 'sohophp.php-companion',
     'The Open Source Pack did not select the PHP formatter');
   assert.strictEqual(vscode.workspace.getConfiguration('editor.suggest', { uri: workspace.uri, languageId: 'php' }).get('showWords'), false,
     'The Open Source Pack did not hide duplicate PHP word suggestions');
@@ -826,12 +825,16 @@ function inspectProfileScalar(ProfileScalar $service): void { $value = $service-
       && servicesDocument.getText(location.range) === 'App\\Service\\Mailer').length === 2;
   }, 'SoPHP Symfony did not find both YAML service references with onDemand indexing', 30_000, 100);
 
+  await verifyBuiltinPhpFormatting();
   const fixerConfig = vscode.Uri.joinPath(workspace.uri, '.php-cs-fixer.dist.php');
-  await vscode.workspace.fs.writeFile(fixerConfig, Buffer.from('<?php\nreturn (new PhpCsFixer\\Config())->setRules([\'@PSR12\' => true]);\n'));
-  await vscode.workspace.getConfiguration('php-cs-fixer', workspace.uri).update('executablePath', formatterExecutable, vscode.ConfigurationTarget.Workspace);
-  await vscode.workspace.getConfiguration('php-cs-fixer', workspace.uri).update('config', fixerConfig.fsPath, vscode.ConfigurationTarget.Workspace);
-  await vscode.workspace.getConfiguration('php-cs-fixer', workspace.uri).update('autoFixByBracket', false, vscode.ConfigurationTarget.Workspace);
-  await vscode.workspace.getConfiguration('php-cs-fixer', workspace.uri).update('autoFixBySemicolon', false, vscode.ConfigurationTarget.Workspace);
+  await vscode.workspace.fs.writeFile(fixerConfig, Buffer.from(`<?php
+return (new PhpCsFixer\\Config())->setRules(['@PSR12' => true])->setFinder(PhpCsFixer\\Finder::create()->in(__DIR__ . '/src'));
+`));
+  const phpFormatting = vscode.workspace.getConfiguration('phpCompanion.formatting', workspace.uri);
+  await phpFormatting.update('fixerExecutable', formatterExecutable, vscode.ConfigurationTarget.Workspace);
+  await phpFormatting.update('fixerPhpExecutable', phpExecutable, vscode.ConfigurationTarget.Workspace);
+  await phpFormatting.update('fixerConfig', fixerConfig.fsPath, vscode.ConfigurationTarget.Workspace);
+  await phpFormatting.update('engine', 'fixer', vscode.ConfigurationTarget.Workspace);
   const formatUri = vscode.Uri.joinPath(workspace.uri, 'src', 'ProfileFormat.php');
   await vscode.workspace.fs.writeFile(formatUri, Buffer.from('<?php\nclass  ProfileFormat{public function run( ):void{}}\n'));
   const formatDocument = await vscode.workspace.openTextDocument(formatUri);
@@ -848,7 +851,7 @@ function inspectProfileScalar(ProfileScalar $service): void { $value = $service-
   assert.ok(formatDocument.getText().includes('class  ProfileFormat'), 'PHP formatting was not one Undo transaction');
 
   await verifyFormatterFailureRecovery(workspace, fixerConfig, formatDocument);
-  await verifyFormatterSaveUndoRedo(formatDocument, 'junstyle.php-cs-fixer', ['class ProfileFormat\n{']);
+  await verifyFormatterSaveUndoRedo(formatDocument, 'sohophp.php-companion', ['class ProfileFormat\n{']);
 
   const twigUri = vscode.Uri.joinPath(workspace.uri, 'Profile.html.twig');
   await vscode.workspace.fs.writeFile(twigUri, Buffer.from('{%if true%}{{ value }}{%endif%}\n'));
@@ -1141,7 +1144,7 @@ async function verifyOpenSourceRealVendorFeedback(workspace: vscode.WorkspaceFol
     await api.requestLanguageServer!('phpCompanion/testQueryTimings', { reset: true }) as Record<string, number[]>;
   const project = vscode.Uri.joinPath(workspace.uri, 'real-vendor');
   const externalMembers = ['sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-    'junstyle.php-cs-fixer', 'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker'];
+    'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker'];
   const presentExternalMembers = externalMembers.filter((id) => vscode.extensions.getExtension(id));
   await vscode.workspace.fs.stat(vscode.Uri.joinPath(project, 'vendor', 'autoload.php'));
   const noiseFiles = Number(process.env.PHP_COMPANION_TEST_PROFILE_REAL_VENDOR_NOISE);

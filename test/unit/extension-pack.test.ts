@@ -66,8 +66,8 @@ describe('SoPHP manifests', () => {
     const openSource = await manifest('packages/php-companion-extension-pack/package.json');
     const extensions = await openSourceExtensions();
     expect(openSource.extensionPack).toEqual(extensions);
-    expect(openSource.extensionPack).toHaveLength(10);
-    expect(new Set(openSource.extensionPack).size).toBe(10);
+    expect(openSource.extensionPack).toHaveLength(9);
+    expect(new Set(openSource.extensionPack).size).toBe(9);
     expect(openSource.extensionPack).not.toContain('bmewburn.vscode-intelephense-client');
     expect(openSource.extensionPack).not.toContain('symfony.language-tools');
     expect(openSource.extensionPack).toContain('sohophp.php-companion-symfony');
@@ -79,7 +79,7 @@ describe('SoPHP manifests', () => {
     expect(defaults?.['php.suggest.basic']).toBe(false);
     expect(defaults?.['emmet.excludeLanguages']).toEqual(['markdown', 'php']);
     expect(Object.keys(defaults ?? {}).some((key) => key.startsWith('symfonyLsp.'))).toBe(false);
-    expect(defaults?.['[php]']).toEqual({ 'editor.defaultFormatter': 'junstyle.php-cs-fixer',
+    expect(defaults?.['[php]']).toEqual({ 'editor.defaultFormatter': 'sohophp.php-companion',
       'editor.wordBasedSuggestions': 'off', 'editor.suggest.showWords': false,
       'editor.snippetSuggestions': 'none' });
     expect(defaults?.['[xml]']).toEqual({ 'editor.defaultFormatter': 'redhat.vscode-xml' });

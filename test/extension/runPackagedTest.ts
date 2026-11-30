@@ -315,6 +315,7 @@ abstract class AbstractController { public function generateUrl(string $route, a
         PHP_COMPANION_TEST_PROFILE_REAL_VENDOR_NOISE: realVendorProfile ? String(realVendorNoise) : undefined,
         PHP_COMPANION_TEST_PROFILE_REAL_VENDOR_ROUNDS: realVendorProfile ? String(realVendorRounds) : undefined,
         PHP_COMPANION_FORMATTER_EXECUTABLE: formatterExecutable,
+        PHP_COMPANION_PHP_CS_FIXER: process.env.PHP_COMPANION_PHP_CS_FIXER,
         PHP_COMPANION_PHP_EXECUTABLE: process.env.PHP_COMPANION_PHP_EXECUTABLE,
         PHP_COMPANION_TEST_FORMATTER_SECOND_PHP: formatterOnly ? process.env.PHP_COMPANION_TEST_FORMATTER_SECOND_PHP : undefined,
         PHP_COMPANION_TEST_FORMATTER_CLI: formatterOnly ? process.env.PHP_COMPANION_PHP_CS_FIXER : undefined,

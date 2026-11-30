@@ -1,0 +1,7 @@
+[*.php]
+indent_size = 4
+ij_php_class_brace_style = next_line
+ij_php_method_brace_style = next_line
+ij_php_concat_spaces = true
+ij_php_align_key_value_pairs = true
+ij_php_blank_lines_after_imports = 2
