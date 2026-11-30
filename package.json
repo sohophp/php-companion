@@ -268,6 +268,12 @@
         "title": "%command.moveMember%",
         "category": "SoPHP",
         "enablement": "phpCompanion.safeRenameAvailable"
+      },
+      {
+        "command": "phpCompanion.previewProjectFixer",
+        "title": "%command.previewProjectFixer%",
+        "category": "SoPHP",
+        "enablement": "isWorkspaceTrusted && editorLangId == php"
       }
     ],
     "keybindings": [
@@ -341,6 +347,14 @@
     "configuration": {
       "title": "SoPHP",
       "properties": {
+        "phpCompanion.formatting.printWidth": {
+          "type": "integer",
+          "scope": "resource",
+          "minimum": 40,
+          "maximum": 500,
+          "default": 120,
+          "description": "%config.formatting.printWidth%"
+        },
         "phpCompanion.phpVersion": {
           "type": "string",
           "scope": "resource",
@@ -720,6 +734,36 @@
           "scope": "resource",
           "default": false,
           "description": "%config.rename.stringReferences%"
+        },
+        "phpCompanion.formatting.alignArrayArrows": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "%config.formatting.alignArrayArrows%"
+        },
+        "phpCompanion.formatting.keepChainBreaks": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.formatting.keepChainBreaks%"
+        },
+        "phpCompanion.formatting.wrapArguments": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "onePerLine"
+          ],
+          "default": "auto",
+          "scope": "resource",
+          "description": "%config.formatting.wrapArguments%"
+        },
+        "phpCompanion.formatting.continuationIndent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "default": 0,
+          "scope": "resource",
+          "description": "%config.formatting.continuationIndent%"
         }
       }
     }
@@ -754,7 +798,11 @@
     "vitest": "^4.1.10",
     "yauzl": "^3.2.0",
     "minimatch": "^10.2.5",
-    "web-tree-sitter": "^0.26.11"
+    "web-tree-sitter": "^0.26.11",
+    "@prettier/plugin-php": "0.26.0",
+    "diff": "8.0.3",
+    "php-parser": "3.7.0",
+    "prettier": "3.6.2"
   },
   "packageManager": "pnpm@11.8.0+sha512.c1f5e7c4cb241c8f174b743851d82f42b802324afc8b0f116b96adb15aa06664948dde36960a3ba1079ba5b4b29dd0140135b94b5b5f5263592249d68e555f26"
 }

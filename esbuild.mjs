@@ -1,6 +1,7 @@
 import { build, context } from 'esbuild';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
 import process from 'node:process';
 import { ENGINE_BUILD_PLACEHOLDER, finalizeReferenceEngineBuild } from './scripts/reference-engine-build.mjs';
 
@@ -9,6 +10,7 @@ const production = process.argv.includes('--production');
 const options = {
   entryPoints: {
     extension: 'src/extension/extension.ts',
+    phpFormatWorker: 'src/formatting/phpFormatWorker.ts',
     'language-server': 'packages/language-server/src/server.ts',
     candidateWorker: 'packages/language-server/src/candidateWorker.ts',
     portableCandidateSearchWorker: 'packages/language-server/src/portableCandidateSearchWorker.ts',
@@ -43,6 +45,15 @@ const options = {
 async function copyRuntimeAssets() {
   await mkdir('dist', { recursive: true });
   await rm('dist/winstar-route-provider.js', { force: true });
+  const phpPluginRequire = createRequire(import.meta.resolve('@prettier/plugin-php'));
+  const linguistDirectory = dirname(phpPluginRequire.resolve('linguist-languages'));
+  const notices = [
+    'node_modules/prettier/LICENSE', 'node_modules/prettier/THIRD-PARTY-NOTICES.md',
+    'node_modules/@prettier/plugin-php/LICENSE', 'node_modules/php-parser/LICENSE', 'node_modules/diff/LICENSE',
+    join(linguistDirectory, 'LICENSE'), join(linguistDirectory, 'ThirdPartyNoticeText.txt'),
+  ];
+  const texts = await Promise.all(notices.map(path => readFile(path, 'utf8')));
+  await writeFile('dist/LICENSE-php-formatter.txt', texts.join('\n\n'));
   await Promise.all([
     copyFile('node_modules/web-tree-sitter/web-tree-sitter.wasm', 'dist/web-tree-sitter.wasm'),
     copyFile('packages/parser/vendor/tree-sitter-php.wasm', 'dist/tree-sitter-php.wasm'),
