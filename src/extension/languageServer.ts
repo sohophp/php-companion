@@ -280,6 +280,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
       },
     },
     initializationOptions: () => ({
+      trustedWorkspace: vscode.workspace.isTrusted,
       phpVersion: projectPhpVersions()[0]?.version ?? (configuration.get<string>('phpVersion', 'auto') === 'auto'
         ? '7.2' : configuration.get<string>('phpVersion', '7.2')),
       phpVersions: projectPhpVersions(),

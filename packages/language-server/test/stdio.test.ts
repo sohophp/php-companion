@@ -15480,6 +15480,49 @@ namespace Second {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it('resolves the sibling Composer release selected by the current bootstrap', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sophp-bootstrap-'));
+    try {
+      const site = join(root, 'site');
+      await mkdir(site);
+      await writeFile(join(site, 'composer.json'), JSON.stringify({ autoload: { files: ['index.php'] } }));
+      const uri = pathToFileURL(join(site, 'index.php')).toString();
+      const source = (release: string) => `<?php require __DIR__ . '/../${release}/vendor/autoload.php'; App\\Entry::run(); App\\Missing::run();`;
+      for (const release of ['old', 'new']) {
+        const dir = join(root, release);
+        await mkdir(join(dir, 'vendor'), { recursive: true });
+        await writeFile(join(dir, 'vendor/autoload.php'), '<?php throw new Exception();');
+        await writeFile(join(dir, 'composer.json'), JSON.stringify({ autoload: { 'psr-4': { 'App\\': '' } } }));
+        await writeFile(join(dir, 'Entry.php'), '<?php namespace App; class Entry { static function run() {} }');
+      }
+      await writeFile(join(site, 'index.php'), source('old'));
+      server = spawn(process.execPath, [resolve('dist/server.js'), '--stdio'], { stdio: 'pipe' });
+      const output = messagesFrom(server);
+      const send = (message: object) => server!.stdin.write(encode({ jsonrpc: '2.0', ...message }));
+      send({ id: 1, method: 'initialize', params: { processId: null, capabilities: {}, rootUri: pathToFileURL(site).toString(),
+        initializationOptions: { trustedWorkspace: true, indexingMode: 'experimental' } } });
+      await output.waitFor(message => message.id === 1);
+      send({ method: 'initialized', params: {} });
+      await output.waitFor(message => message.method === 'window/logMessage' && message.params?.message?.includes('complete=true'));
+      send({ method: 'textDocument/didOpen', params: { textDocument: { uri, version: 1, languageId: 'php', text: source('old') } } });
+      const diagnostics = await output.waitFor(message => message.method === 'textDocument/publishDiagnostics'
+        && message.params.uri === uri && message.params.diagnostics.some((item: any) => item.message.includes('Missing')));
+      expect(diagnostics.params.diagnostics.filter((item: any) => item.code === 'php.type.unresolved')).toHaveLength(1);
+      let id = 2;
+      for (const release of ['old', 'new']) {
+        if (release === 'new') send({ method: 'textDocument/didChange', params: { textDocument: { uri, version: 2 },
+          contentChanges: [{ text: source(release) }] } });
+        for (const name of ['Entry', 'run']) {
+          send({ id, method: 'textDocument/definition', params: { textDocument: { uri },
+            position: lspPosition(source(release), source(release).indexOf(name) + 1) } });
+          const reply = await output.waitFor(message => message.id === id);
+          expect(reply.result?.map((item: any) => item.uri)).toEqual([pathToFileURL(join(root, release, 'Entry.php')).toString()]);
+          id++;
+        }
+      }
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it.each([false, true])('F04-NAV-15b scopes a Composer refresh across workspace roots, path dependency=%s', async (linked) => {
     const parent = await mkdtemp(join(tmpdir(), 'php-companion-composer-change-roots-'));
     const first = join(parent, 'first'); const second = join(parent, 'second');
