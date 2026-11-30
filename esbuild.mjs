@@ -10,6 +10,7 @@ const production = process.argv.includes('--production');
 const options = {
   entryPoints: {
     extension: 'src/extension/extension.ts',
+    phpFixerCli: 'src/formatting/fixerCli.ts',
     phpFormatWorker: 'src/formatting/phpFormatWorker.ts',
     'language-server': 'packages/language-server/src/server.ts',
     candidateWorker: 'packages/language-server/src/candidateWorker.ts',
@@ -47,9 +48,15 @@ async function copyRuntimeAssets() {
   await rm('dist/winstar-route-provider.js', { force: true });
   const phpPluginRequire = createRequire(import.meta.resolve('@prettier/plugin-php'));
   const linguistDirectory = dirname(phpPluginRequire.resolve('linguist-languages'));
+  const editorConfigRequire = createRequire(import.meta.resolve('editorconfig'));
+  const iniDirectory = dirname(editorConfigRequire.resolve('@one-ini/wasm'));
+  await copyFile(join(iniDirectory, 'one_ini_bg.wasm'), 'dist/one_ini_bg.wasm');
   const notices = [
     'node_modules/prettier/LICENSE', 'node_modules/prettier/THIRD-PARTY-NOTICES.md',
     'node_modules/@prettier/plugin-php/LICENSE', 'node_modules/php-parser/LICENSE', 'node_modules/diff/LICENSE',
+    'node_modules/editorconfig/LICENSE', 'node_modules/fast-xml-parser/LICENSE',
+    'node_modules/js-beautify/LICENSE',
+    join(iniDirectory, 'LICENSE'),
     join(linguistDirectory, 'LICENSE'), join(linguistDirectory, 'ThirdPartyNoticeText.txt'),
   ];
   const texts = await Promise.all(notices.map(path => readFile(path, 'utf8')));

@@ -53,7 +53,7 @@ describe('PhpStorm reference output', async () => {
       const output = await apply(input);
       expect(output).toBe(expected);
       expect(await apply(output)).toBe(expected);
-
+      expect(await apply(input, { nativeStyle: 'phpstorm' })).toBe(expected);
     });
   }
 });
@@ -78,4 +78,48 @@ it('applies project alignment, argument wrapping and continuation indentation', 
   const chain = '<?php\n$x=$obj\n->a()\n->b();';
   expect(await apply(chain, { keepChainBreaks: true, continuationIndent: 2 })).toContain('\n  ->a()\n  ->b()');
   expect(await apply(chain, { keepChainBreaks: false })).toContain('$obj->a()->b()');
+});
+
+describe('PhpStorm layout preset', async () => {
+  const root = 'test/fixtures/php-format/phpstorm/preset';
+  for (const file of await readdir(root + '/input')) {
+    it(file, async () => {
+      const input = await readFile(root + '/input/' + file, 'utf8');
+      const expected = await readFile(root + '/expected/' + file, 'utf8');
+      expect(await apply(input, { nativeStyle: 'phpstorm' })).toBe(expected);
+      expect(await apply(expected, { nativeStyle: 'phpstorm' })).toBe(expected);
+    });
+  }
+});
+
+it('limits punctuation formatting to the current line or matched block', async () => {
+  const line = '<?php\n$a=1;\n$b=2;\n$c=3;\n';
+  expect(await apply(line, { onType: { character: ';', offset: line.indexOf('$b=2;') + 5 } }))
+    .toBe(line.replace('$b=2;', '$b = 2;'));
+  const block = '<?php\n$a=1;\nif($a){$b=2;}\n$c=3;\n';
+  const result = await apply(block, { onType: { character: '}', offset: block.indexOf('}') + 1 } });
+  expect(result).toContain('$a=1;\nif($a) {');
+  expect(result).toContain('$b = 2;');
+  expect(result).toContain("}\n$c=3;");
+  const literal = '<?php\n$a="text;";\n$b=2;\n';
+  expect(await apply(literal, { onType: { character: ';', offset: literal.indexOf(';') + 1 } })).toBe(literal);
+});
+
+it('keeps the first call inline when later links already start on new lines', async () => {
+  const source = "<?php\n$container->services()\n    ->set('app.php.consumer')\n    ->arg('$mailer', service('App\\Service\\Mailer'))\n    ->property('fallback', service('app.mailer'))\n    ->arg('$transport', param('app.transport'))\n    ?->arg('$fallbackTransport', param('app.php_transport'));\n";
+  expect(await apply(source, { nativeStyle: 'phpstorm' })).toBe(source);
+});
+
+it('keeps compact arguments at the default PhpStorm width and preserves explicit boolean breaks', async () => {
+  const compact = '<?php\nfunction checkGenericCallResults(GenericCallMethods $methods, array $dynamicGenericArguments, array $shapedGenericArguments, ReversedPair $reorderedGenericPair, ReversedPair $reorderedGenericPairTwo): void\n{\n    acceptNamedCallableState($variadic(new InheritedConstructedReadonlyState(), new InheritedConstructedReadonlyState()));\n}\n';
+  expect(await apply(compact, { nativeStyle: 'phpstorm' })).toBe(compact);
+  const boolean = '<?php\nfunction test($class, $item, $expected): bool\n{\n    return class_exists($class)\n        && is_a($item, $expected)\n        && count(get_class_methods($class)) > 0;\n}\n';
+  expect(await apply(boolean, { nativeStyle: 'phpstorm' })).toBe(boolean);
+});
+
+it('uses a continuation line for each operator in a PHP pipeline', async () => {
+  const source = '<?php\nfunction inspectPipe(PipeInput $input): void\n{\n    $result = $input |> pipeToMiddle(...) |> pipeToOutput(...);\n    $single = $input |> pipeToOutput(...);\n}\n';
+  const expected = source.replace('$input |> pipeToMiddle(...) |> pipeToOutput(...);', '$input\n            |> pipeToMiddle(...)\n            |> pipeToOutput(...);');
+  expect(await apply(source, { nativeStyle: 'phpstorm' })).toBe(expected);
+  expect(await apply(expected, { nativeStyle: 'phpstorm' })).toBe(expected);
 });

@@ -46,14 +46,17 @@
   "contributes": {
     "configurationDefaults": {
       "php.suggest.basic": false,
-      "emmet.excludeLanguages": ["markdown", "php"],
+      "emmet.excludeLanguages": [
+        "markdown",
+        "php"
+      ],
       "phpCompanion.languageServer.enabled": true,
       "phpCompanion.indexing.mode": "onDemand",
       "phpCompanion.imports.onPaste": "prompt",
       "phpCompanion.experimental.refactoring": false,
       "phpCompanion.rename.enabled": true,
       "[php]": {
-        "editor.defaultFormatter": "junstyle.php-cs-fixer",
+        "editor.defaultFormatter": "sohophp.php-companion",
         "editor.wordBasedSuggestions": "off",
         "editor.suggest.showWords": false,
         "editor.snippetSuggestions": "none"
@@ -70,7 +73,6 @@
     "redhat.vscode-yaml",
     "redhat.vscode-xml",
     "xdebug.php-debug",
-    "junstyle.php-cs-fixer",
     "EditorConfig.EditorConfig",
     "eiminsasete.apacheconf-snippets",
     "neilbrayfield.php-docblocker"

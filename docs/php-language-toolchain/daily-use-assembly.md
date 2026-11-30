@@ -29,7 +29,7 @@
 
 当前 0.4.12 三份 VSIX 可从[同一 GitHub Release](https://github.com/sohophp/php-companion/releases/tag/v0.4.12)取得；外部成员的实际版本仍以安装环境为准。[较早私有候选记录](reports/open-source-pack-047-postfreeze-alpha-2026-09-27.md)仅用于复现当时的组合。
 
-当前成员清单可直接在 [Pack manifest](../../packages/php-companion-extension-pack/package.json) 核对：`sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.twig-plus`、`redhat.vscode-yaml`、`redhat.vscode-xml`、`xdebug.php-debug`、`junstyle.php-cs-fixer`、`EditorConfig.EditorConfig`、`eiminsasete.apacheconf-snippets`、`neilbrayfield.php-docblocker`。Apache Conf Snippets 依赖的 Apache 语法扩展由其自身安装。冻结试用版本记录在 [Profile 清单](../../test/extension/open-source-profile.extensions.json)；该文件用于复核，不会锁住 Pack 安装时的 Marketplace 版本。
+当前成员清单可直接在 [Pack manifest](../../packages/php-companion-extension-pack/package.json) 核对：`sohophp.php-companion`、`sohophp.php-companion-symfony`、`sohophp.twig-plus`、`redhat.vscode-yaml`、`redhat.vscode-xml`、`xdebug.php-debug`、`EditorConfig.EditorConfig`、`eiminsasete.apacheconf-snippets`、`neilbrayfield.php-docblocker`。Apache Conf Snippets 依赖的 Apache 语法扩展由其自身安装。冻结试用版本记录在 [Profile 清单](../../test/extension/open-source-profile.extensions.json)；该文件用于复核，不会锁住 Pack 安装时的 Marketplace 版本。
 
 | 日常任务 | 当前所有者 | 进入首批使用的条件 |
 | --- | --- | --- |
@@ -39,7 +39,7 @@
 | YAML / XML | Red Hat YAML / Red Hat XML | 语法、schema、格式化由各自扩展负责；Symfony 扩展只贡献框架上下文 |
 | JSON、HTML、CSS、JavaScript、TypeScript | VS Code 内建语言服务 | 不另装重复的基础语言服务器；PHP 混合文件另行检验 |
 | Git、终端与 Composer 命令 | VS Code 内建 Git/终端及项目 Composer CLI | 依赖安装和脚本继续由项目自身管理，SoPHP 读取 Composer 事实，不另造包管理器 |
-| PHP 格式化 | PHP CS Fixer VS Code 扩展 | 只选它作为 PHP 默认 formatter，使用兼容目标 PHP 的项目级 fixer；避免两个保存时格式化入口 |
+| PHP 格式化 | SoPHP | 内置 PhpStorm 排版样式可直接使用。已有 Fixer 配置的项目可选择规则引擎 |
 | PHPDoc 注释生成与标签补全 | PHP DocBlocker | 只负责写注释；SoPHP 负责解析生成的 PHPDoc 类型。PHP 7.2/8.5 的隔离 Profile 已验证常用函数与 `@param` 生成 |
 | 调试、测试 | PHP Debug + 项目 PHPUnit/Pest CLI | 项目已配置相应 Xdebug、PHPUnit/Pest；执行 PHP 路径、工作目录及 Remote 映射须正确 |
 | 编辑约定、Apache 配置 | EditorConfig + Apache Conf Snippets | 保留现有 Pack 成员；Apache 配置语法由其依赖扩展提供 |
@@ -55,7 +55,7 @@
 | 保留在 Pack | SoPHP Core、SoPHP Symfony、TwigPlus、Red Hat YAML/XML | 组成 PHP 与框架/模板/配置的编辑链；Core 与 Symfony 使用兼容版本，Marketplace 安装后仍需核对实际宿主和操作结果 |
 | 保留在 Pack | PHP Debug | 已有隔离 Linux 组合运行证据；实际项目须提供可用的 PHP、Xdebug 和路径映射 |
 | 默认移出，保留可选评估 | PHPUnit & Pest Test Explorer | 原版 3.9.40 的旧路径错误在已配置项目复现；当前测试由项目 CLI 执行，修复版须重过组合门禁 |
-| 保留在 Pack | PHP CS Fixer、EditorConfig | 格式化与项目编辑约定各有一个所有者；PHP CS Fixer 扩展自带 PHAR 曾在 PHP 8.5 被拒绝，须使用与目标 PHP 兼容的项目级 fixer |
+| 保留在 Pack | EditorConfig | 提供项目级缩进和换行约定 |
 | 保留在 Pack | Apache Conf Snippets | 用户要求的 Apache 配置片段；其 `mrmlnc.vscode-apache` 依赖由扩展自身声明，Pack 不重复列入 |
 | 保留在 Pack | PHP DocBlocker | [完整成员 Profile 的 PHP 7.2/8.5 宿主门禁](reports/php-docblocker-composition-2026-09-24.md)中 `/**` 生成项和 `@param` 标签各只有一个；生成注释由 SoPHP 解析，超出已测语法的结果继续观察 |
 | 单独试用 | 项目自选 PHPStan | 需要项目分析配置和兼容运行时；暂不自动安装 |
@@ -82,7 +82,7 @@ PHP DocBlocker 已通过 PHP 7.2/8.5 的隔离完整成员 Profile 门禁，当�
 
 1. **选版本与 Profile。** 对当前已安装的 0.4.5，只使用其已声明的 R1 范围；评估当前源码的新功能时，冻结单一候选并记录 Core/Symfony/Pack 的版本与摘要。在干净 VS Code Profile 中安装 Open Source Pack。私有候选的安装和预检步骤见[Alpha 试用说明](alpha-candidate.md)。
 2. **确认运行位置和 PHP 校验器。** 在 Windows+WSL Remote、SSH 或容器中，检查 SoPHP、Symfony、formatter 和 PHP Debug 运行于能访问项目 PHP 与 Composer 的 Extension Host；PHP CLI、fixer、测试命令和路径映射使用该环境的实际路径。内建 PHP 校验默认启用，`php.validate.executablePath` 应指向同一目标 PHP；多根 `.code-workspace` 须在工作区级 `settings` 指定，且内建校验一次只使用一个 PHP 可执行文件，混合 PHP 版本的根目录应分开工作区验证。仅本地安装成功不足以证明 Remote 可用。
-3. **确认唯一所有者。** 禁用其它通用 PHP LS；PHP 只由 SoPHP 返回通用补全、Definition、Rename 与诊断。PHP 格式化只由 PHP CS Fixer 提供，Twig 只由 TwigPlus 提供；YAML/XML 的通用语言功能归 Red Hat 扩展。可选静态分析诊断单独标明来源。
+3. **确认唯一所有者。** 禁用其它通用 PHP LS；PHP 只由 SoPHP 返回通用补全、Definition、Rename 与诊断。PHP 格式化由 SoPHP 提供，Twig 只由 TwigPlus 提供；YAML/XML 的通用语言功能归 Red Hat 扩展。可选静态分析诊断单独标明来源。
 4. **用独立 Composer 项目完成日常闭环。** 打开项目和 vendor → 输入并修改尚未保存的 PHP → 补全、Hover、参数提示、定义、实现、引用 → import/生成 → 预览一次受支持 Rename 并撤销 → 编辑 Twig 与 YAML/XML → 格式化 → 运行及调试测试。记录每步的扩展版本、结果、等待、重复 Provider 和失败提示。业务项目只做只读复核，不为编辑器验收修改其代码。
 5. **开始受限试用。** 上述闭环通过且已知限制可见时，可用该候选进行日常开发并持续报告问题。动态或歧义 PHP、工作区外公开 API、未完成索引及跨语言编辑按当前支持清单处理；不把候选称为已达到 R4。发现回归时按候选摘要退回上一已验证版本或关闭对应可选增强，保留问题输入与日志。
 

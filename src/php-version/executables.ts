@@ -1,12 +1,10 @@
 import { access } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { DEFAULT_PHP_COMMANDS } from '@php-companion/runtime-probe';
 import { toSupportedMinor, type PhpExecutable } from './types.js';
+import { runPhpVersion, type PhpVersionRunner } from './phpVersionRunner.js';
 
-const execFileAsync = promisify(execFile);
-export type PhpVersionRunner = (path: string, env: NodeJS.ProcessEnv) => Promise<string>;
+export { runPhpVersion, type PhpVersionRunner } from './phpVersionRunner.js';
 export type ExecutableResolver = (command: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 export { DEFAULT_PHP_COMMANDS };
 
@@ -35,15 +33,6 @@ export async function resolveExecutable(command: string, env = process.env): Pro
   }
   return undefined;
 }
-
-export const runPhpVersion: PhpVersionRunner = async (path, env) => {
-  const { stdout } = await execFileAsync(path, ['-r', 'echo PHP_VERSION;'], {
-    timeout: 3000,
-    windowsHide: true,
-    env,
-  });
-  return stdout.trim();
-};
 
 export async function probePhp(
   command: string,

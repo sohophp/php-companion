@@ -1512,7 +1512,7 @@ export async function run(): Promise<void> {
   await extension.activate();
   if (process.env.PHP_COMPANION_TEST_C1_OPEN_SOURCE_PROFILE === '1') {
     for (const id of ['sohophp.php-companion', 'sohophp.php-companion-symfony', 'sohophp.php-companion-open-source-pack',
-      'sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug', 'junstyle.php-cs-fixer',
+      'sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
       'editorconfig.editorconfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker']) {
       assert.ok(vscode.extensions.getExtension(id), `The C1 Open Source Pack profile is missing ${id}.`);
     }
@@ -1520,7 +1520,7 @@ export async function run(): Promise<void> {
       && !vscode.extensions.getExtension('symfony.language-tools'),
     'The C1 Open Source Pack profile contains a competing PHP or Symfony language server.');
     assert.strictEqual(vscode.workspace.getConfiguration('editor', { uri: workspace.uri, languageId: 'php' })
-      .get('defaultFormatter'), 'junstyle.php-cs-fixer',
+      .get('defaultFormatter'), 'sohophp.php-companion',
     'The C1 Open Source Pack profile lost the PHP formatter while setting completion defaults.');
   }
   const timingApi = extension.exports as { requestLanguageServer?: <T>(method: string, params: unknown) => Promise<T> };

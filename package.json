@@ -38,12 +38,18 @@
     "onCommand:phpCompanion.selectPhpVersion",
     "onCommand:phpCompanion.new.class",
     "onCommand:phpCompanion.importClass",
-    "onCommand:phpCompanion.optimizeImports"
+    "onCommand:phpCompanion.optimizeImports",
+    "onCommand:php-cs-fixer.fix",
+    "onCommand:php-cs-fixer.diff",
+    "onCommand:php-cs-fixer.fix2",
+    "onCommand:php-cs-fixer.showOutput"
   ],
   "main": "./dist/extension.js",
   "files": [
     "dist",
     "resources/icon.png",
+    "resources/php-fixer-buffer.php",
+    "resources/PHP-CS-FIXER-NOTICES.txt",
     "package.nls.json",
     "package.nls.zh-cn.json",
     "README.md",
@@ -79,7 +85,7 @@
     "test:extension:open-source-profile:source": "pnpm build && pnpm --dir packages/php-companion-symfony build && tsc -p test/extension/tsconfig.json && PHP_COMPANION_TEST_PROFILE_SOURCE=1 node scripts/run-extension-test.mjs ./dist-test/runPackagedTest.js",
     "install:open-source-profile": "node scripts/install-open-source-profile.mjs",
     "pretest:extension": "tsc -p test/extension/tsconfig.json",
-    "package": "pnpm build && vsce package --no-dependencies",
+    "package": "pnpm build && node --experimental-strip-types scripts/bundle-php-fixer.mjs && vsce package --no-dependencies",
     "package:symfony": "pnpm --dir packages/php-companion-symfony package",
     "package:open-source-pack": "pnpm --dir packages/php-companion-extension-pack package",
     "package:all": "pnpm package && pnpm package:symfony && pnpm package:open-source-pack",
@@ -274,6 +280,24 @@
         "title": "%command.previewProjectFixer%",
         "category": "SoPHP",
         "enablement": "isWorkspaceTrusted && editorLangId == php"
+      },
+      {
+        "command": "phpCompanion.applyProjectFixer",
+        "title": "%command.applyProjectFixer%",
+        "category": "SoPHP",
+        "enablement": "isWorkspaceTrusted && editorLangId == php && !editorReadonly"
+      },
+      {
+        "command": "phpCompanion.previewFolderFixer",
+        "title": "%command.previewFolderFixer%",
+        "category": "SoPHP",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "phpCompanion.applyFolderFixer",
+        "title": "%command.applyFolderFixer%",
+        "category": "SoPHP",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "keybindings": [
@@ -319,6 +343,16 @@
           "command": "phpCompanion.new.test",
           "when": "resourceScheme == file || resourceScheme == vscode-remote",
           "group": "phpCompanion@5"
+        },
+        {
+          "command": "phpCompanion.previewFolderFixer",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
+          "group": "phpCompanion@9"
+        },
+        {
+          "command": "phpCompanion.applyFolderFixer",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
+          "group": "phpCompanion@9"
         }
       ],
       "editor/context": [
@@ -764,6 +798,71 @@
           "default": 0,
           "scope": "resource",
           "description": "%config.formatting.continuationIndent%"
+        },
+        "phpCompanion.formatting.engine": {
+          "type": "string",
+          "enum": [
+            "native",
+            "fixer"
+          ],
+          "default": "native",
+          "scope": "resource",
+          "description": "%config.formatting.engine%"
+        },
+        "phpCompanion.formatting.fixerConfig": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.formatting.fixerConfig%"
+        },
+        "phpCompanion.formatting.fixerExecutable": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.formatting.fixerExecutable%"
+        },
+        "phpCompanion.formatting.fixerPhpExecutable": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.formatting.fixerPhpExecutable%"
+        },
+        "phpCompanion.formatting.fixerRules": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "default": "",
+          "scope": "resource",
+          "description": "%config.formatting.fixerRules%"
+        },
+        "phpCompanion.formatting.fixerAllowRisky": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "scope": "resource",
+          "description": "%config.formatting.fixerAllowRisky%"
+        },
+        "phpCompanion.formatting.fixerFormatHtml": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "scope": "resource",
+          "description": "%config.formatting.fixerFormatHtml%"
+        },
+        "phpCompanion.formatting.nativeStyle": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "phpstorm",
+            "baseline"
+          ],
+          "default": "phpstorm",
+          "description": "%config.formatting.nativeStyle%"
         }
       }
     }
@@ -802,7 +901,11 @@
     "@prettier/plugin-php": "0.26.0",
     "diff": "8.0.3",
     "php-parser": "3.7.0",
-    "prettier": "3.6.2"
+    "prettier": "3.6.2",
+    "@types/js-beautify": "1.14.3",
+    "editorconfig": "3.0.2",
+    "fast-xml-parser": "5.11.1",
+    "js-beautify": "2.0.3"
   },
   "packageManager": "pnpm@11.8.0+sha512.c1f5e7c4cb241c8f174b743851d82f42b802324afc8b0f116b96adb15aa06664948dde36960a3ba1079ba5b4b29dd0140135b94b5b5f5263592249d68e555f26"
 }

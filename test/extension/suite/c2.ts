@@ -1569,8 +1569,7 @@ export async function run(): Promise<void> {
   if (process.env.PHP_COMPANION_TEST_C2_OPEN_SOURCE_PROFILE === '1') {
     const profileIds = ['sohophp.php-companion-symfony', 'sohophp.php-companion-open-source-pack',
       'sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-      'junstyle.php-cs-fixer', 'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets',
-      'neilbrayfield.php-docblocker'];
+      'EditorConfig.EditorConfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker'];
     for (const id of profileIds) assert.ok(vscode.extensions.getExtension(id), `Open Source Pack member ${id} is missing.`);
     const apacheUri = vscode.Uri.joinPath(root.uri, '.htaccess');
     const apacheSource = 'a-force-ht';
@@ -1599,7 +1598,7 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand('redo');
     assert.strictEqual(apacheDocument.getText(), insertedApache, 'Redo did not restore the Apache configuration.');
     console.log('C2 Open Source Pack Apache snippet: completion, insertion, one Undo/Redo');
-    console.log(`C2 Open Source Pack profile loaded Core, Pack metadata, Symfony and 8 external members (${profileIds.length + 1} extensions)`);
+    console.log(`C2 Open Source Pack profile loaded Core, Pack metadata, Symfony and 7 external members (${profileIds.length + 1} extensions)`);
   }
   const api = await extension.activate() as { requestLanguageServer?: <T>(method: string, params: unknown) => Promise<T> };
   assert.ok(api.requestLanguageServer, 'SoPHP Core did not expose the test timing request bridge.');

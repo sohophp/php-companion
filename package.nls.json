@@ -69,5 +69,16 @@
   "config.formatting.keepChainBreaks": "Preserve existing line breaks before chained member access.",
   "config.formatting.wrapArguments": "Wrap call arguments and declaration parameters at the preferred width or put each on a separate line.",
   "config.formatting.continuationIndent": "Continuation indentation in columns for arguments and chains. Zero uses the editor indentation size.",
-  "command.previewProjectFixer": "Preview Project PHP CS Fixer Changes"
+  "command.previewProjectFixer": "Preview Project PHP CS Fixer Changes",
+  "config.formatting.engine": "Select the native layout engine or the PHP CS Fixer rules engine for whole files.",
+  "config.formatting.fixerConfig": "PHP CS Fixer project configuration path. Empty discovers a project configuration.",
+  "config.formatting.fixerExecutable": "PHP CS Fixer PHP entry script or PHAR. Empty uses Composer or the pinned release.",
+  "config.formatting.fixerPhpExecutable": "PHP executable used to run the rules engine.",
+  "config.formatting.fixerRules": "Rules or rule set names to use when the project has no PHP CS Fixer configuration.",
+  "config.formatting.fixerAllowRisky": "Override permission to run risky rules. Null follows the project or existing setting.",
+  "config.formatting.fixerFormatHtml": "Format HTML in mixed PHP documents before running PHP CS Fixer. Null follows the legacy formatHtml setting.",
+  "config.formatting.nativeStyle": "Layout preset for the native PHP formatter.",
+  "command.applyProjectFixer": "Apply Project PHP CS Fixer Rules",
+  "command.previewFolderFixer": "Preview PHP CS Fixer Changes in Folder",
+  "command.applyFolderFixer": "Apply PHP CS Fixer Rules in Folder"
 }
