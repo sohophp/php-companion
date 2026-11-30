@@ -1,4 +1,5 @@
-import { applyProjectFixer, previewProjectFixer, registerLegacyFixerCommands, runProjectFixerFolder } from '../formatting/projectFixer.js';
+import { registerPhpDoc } from '../phpdoc/provider.js';
+import { applyProjectFixer, previewProjectFixer, runProjectFixerFolder } from '../formatting/projectFixer.js';
 import { registerPhpFormatting } from '../formatting/provider.js';
 import { PhpSyntaxParser, namespaceDeclarations } from '@php-companion/parser';
 import * as vscode from 'vscode';
@@ -242,7 +243,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   const versions = new VersionManager(status);
   registerPhpFormatting(context, versions, output);
-  registerLegacyFixerCommands(context, output);
   const integrations = new IntegrationRegistry();
   const selfLanguageServer = languageServerActivationDecision().start;
   const diagnostics = new CurrentDocumentDiagnostics(versions, selfLanguageServer);
@@ -271,6 +271,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const moveParser = (): Promise<PhpSyntaxParser> => moveParserPromise ??= PhpSyntaxParser.create({ coreWasmPath: context.asAbsolutePath('dist/web-tree-sitter.wasm'), phpWasmPath: context.asAbsolutePath('dist/tree-sitter-php.wasm') });
   let workspacePromise: Promise<WorkspaceManager> | undefined;
 
+  registerPhpDoc(context, moveParser);
   const builtinDocumentation = registerBuiltinDocumentation(context, moveParser, output);
   context.subscriptions.push(registerPhpTypePreviewProvider());
   context.subscriptions.push(registerRenamePreviewProvider());

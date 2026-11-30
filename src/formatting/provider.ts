@@ -26,7 +26,7 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
   }
 
   const provide = async (document: vscode.TextDocument, options: vscode.FormattingOptions,
-    token: vscode.CancellationToken, range?: vscode.Range, onType?: FormatRequest['onType'], forceFixer = false): Promise<vscode.TextEdit[]> => {
+    token: vscode.CancellationToken, range?: vscode.Range, onType?: FormatRequest['onType']): Promise<vscode.TextEdit[]> => {
     if (token.isCancellationRequested || range?.isEmpty) return [];
     const version = document.version;
     const current = (): boolean => document.version === version && !token.isCancellationRequested && !document.isClosed;
@@ -50,14 +50,14 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
       return current() ? asTextEdits(edits) : [];
     };
     const config = vscode.workspace.getConfiguration('phpCompanion.formatting', document);
-    if (!onType && vscode.workspace.isTrusted && (forceFixer || config.get('engine') === 'fixer') && !document.isUntitled) {
+    if (!onType && vscode.workspace.isTrusted && config.get('engine') === 'fixer' && !document.isUntitled) {
       const controller = new AbortController();
       const cancel = token.onCancellationRequested(() => controller.abort());
       try {
         const source = document.getText();
         const invocation = await projectFixerFor(document);
         if (!invocation || controller.signal.aborted || version !== document.version) return [];
-        const result = await fixProjectDocument(document, source, invocation, controller.signal, forceFixer ? undefined : options, !range);
+        const result = await fixProjectDocument(document, source, invocation, controller.signal, options, !range);
         if (controller.signal.aborted || version !== document.version || document.isClosed) return [];
         if (!result) {
           void vscode.window.showInformationMessage(t('fixerSaveFirst'));
@@ -77,7 +77,7 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
         if (!controller.signal.aborted) {
           const message = t('fixerError', error instanceof Error ? error.message : String(error));
           output.error(message);
-          if (!forceFixer) void vscode.window.showErrorMessage(message);
+          void vscode.window.showErrorMessage(message);
         }
         return [];
       } finally { cancel.dispose(); }
@@ -132,15 +132,14 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
     return current() ? asTextEdits(edits) : [];
   };
   const selector = ['file', 'vscode-remote', 'untitled'].map(scheme => ({ language: 'php', scheme }));
-  const legacyExtension = (): vscode.Extension<unknown> | undefined => vscode.extensions.getExtension('junstyle.php-cs-fixer');
-  function legacyPunctuation(document: vscode.TextDocument, character: '}' | ';'): boolean {
-    const legacy = vscode.workspace.getConfiguration('php-cs-fixer', { uri: document.uri, languageId: 'php' });
-    return !legacyExtension() && legacy.get<boolean>(character === '}' ? 'autoFixByBracket' : 'autoFixBySemicolon', false);
+  function formatAfterTyping(document: vscode.TextDocument, character: '}' | ';'): boolean {
+    const config = vscode.workspace.getConfiguration('phpCompanion.formatting', document);
+    return config.get('engine') === 'fixer' && config.get<string[]>('fixerOnType', []).includes(character);
   }
   context.subscriptions.push(
     vscode.languages.registerOnTypeFormattingEditProvider(selector, {
       provideOnTypeFormattingEdits(document, position, character, options, token): Promise<vscode.TextEdit[]> {
-        if ((character !== '}' && character !== ';') || !legacyPunctuation(document, character)) return Promise.resolve([]);
+        if ((character !== '}' && character !== ';') || !formatAfterTyping(document, character)) return Promise.resolve([]);
         return provide(document, options, token, undefined, { offset: document.offsetAt(position), character });
       },
     }, '}', ';'),
@@ -149,7 +148,7 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
       const document = event.document;
       const change = event.contentChanges[0];
       if (!editor || editor.document !== document || document.languageId !== 'php' || event.reason || event.contentChanges.length !== 1
-        || !change || change.rangeLength || (change.text !== ';' && change.text !== '}') || !legacyPunctuation(document, change.text)) return;
+        || !change || change.rangeLength || (change.text !== ';' && change.text !== '}') || !formatAfterTyping(document, change.text)) return;
       const scope = { uri: document.uri, languageId: 'php' };
       if (vscode.workspace.getConfiguration('editor', scope).get('formatOnType')) return;
       const { tabSize, insertSpaces } = editor.options;
@@ -170,24 +169,6 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
         focus.dispose();
         cancellation.dispose();
       });
-    }),
-    vscode.workspace.onWillSaveTextDocument(event => {
-      const document = event.document;
-      if (document.languageId !== 'php' || document.isUntitled || !vscode.workspace.getWorkspaceFolder(document.uri)
-        || !vscode.workspace.isTrusted || legacyExtension()) return;
-      const scope = { uri: document.uri, languageId: document.languageId };
-      const legacy = vscode.workspace.getConfiguration('php-cs-fixer', scope);
-      const editor = vscode.workspace.getConfiguration('editor', scope);
-      // Handle a saved legacy choice when VS Code can no longer dispatch to
-      // that extension. Otherwise let the selected formatter handle the save.
-      const legacyDefault = editor.get('defaultFormatter') === 'junstyle.php-cs-fixer';
-      if (editor.get('formatOnSave') ? !legacyDefault : !legacy.get('onsave')) return;
-      const cancel = new vscode.CancellationTokenSource();
-      const timeout = setTimeout(() => cancel.cancel(), 1400);
-      event.waitUntil(provide(document, { insertSpaces: true, tabSize: 4 }, cancel.token, undefined, undefined, true).finally(() => {
-        clearTimeout(timeout);
-        cancel.dispose();
-      }));
     }),
     vscode.languages.registerDocumentFormattingEditProvider(selector, { provideDocumentFormattingEdits: provide }),
     vscode.languages.registerDocumentRangeFormattingEditProvider(selector, {

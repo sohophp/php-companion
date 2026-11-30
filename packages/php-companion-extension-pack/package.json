@@ -46,10 +46,7 @@
   "contributes": {
     "configurationDefaults": {
       "php.suggest.basic": false,
-      "emmet.excludeLanguages": [
-        "markdown",
-        "php"
-      ],
+      "emmet.excludeLanguages": ["markdown", "php"],
       "phpCompanion.languageServer.enabled": true,
       "phpCompanion.indexing.mode": "onDemand",
       "phpCompanion.imports.onPaste": "prompt",
@@ -74,7 +71,6 @@
     "redhat.vscode-xml",
     "xdebug.php-debug",
     "EditorConfig.EditorConfig",
-    "eiminsasete.apacheconf-snippets",
-    "neilbrayfield.php-docblocker"
+    "eiminsasete.apacheconf-snippets"
   ]
 }

@@ -56,21 +56,23 @@ describe('F14 public manifest baseline', () => {
     const symfony = publicContract(await readJson('packages/php-companion-symfony/package.json') as unknown as Manifest,
       await readJson('packages/php-companion-symfony/package.nls.json'),
       await readJson('packages/php-companion-symfony/package.nls.zh-cn.json'));
+    const { ['phpCompanion.phpDoc.style']: phpDocStyle, ...coreConfiguration } = core.configuration as Record<string, unknown>;
+    expect(phpDocStyle).toMatchObject({ type: 'object', scope: 'resource', default: {}, properties: {
+      functionTemplate: { type: 'object' }, propertyTemplate: { type: 'object' }, classTemplate: { type: 'object' },
+      alignParams: { type: 'boolean' }, qualifyClassNames: { type: 'boolean' },
+    } });
     const coreBaseline = baseline.core as {
       commands: Array<{ command: string }>;
       configuration: Record<string, Record<string, unknown>> & { 'phpCompanion.phpVersion': { enum: string[] } };
     };
     const phpVersion = coreBaseline.configuration['phpCompanion.phpVersion'];
-    expect(core).toEqual({ ...coreBaseline, activationEvents: [
-      ...(coreBaseline as unknown as Manifest).activationEvents ?? [],
-      'onCommand:php-cs-fixer.fix', 'onCommand:php-cs-fixer.diff', 'onCommand:php-cs-fixer.fix2', 'onCommand:php-cs-fixer.showOutput',
-    ], commands: [...coreBaseline.commands, {
+    expect({ ...core, configuration: coreConfiguration }).toEqual({ ...coreBaseline, commands: [...coreBaseline.commands, {
       command: 'phpCompanion.moveMember', title: 'Move PHP Member with Preview', category: 'SoPHP',
       enablement: 'phpCompanion.safeRenameAvailable',
     }, {
       command: 'phpCompanion.previewProjectFixer', title: 'Preview Project PHP CS Fixer Changes', category: 'SoPHP',
       enablement: 'isWorkspaceTrusted && editorLangId == php',
-    }, { command: 'phpCompanion.applyProjectFixer', title: 'Apply Project PHP CS Fixer Rules', category: 'SoPHP', enablement: 'isWorkspaceTrusted && editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.previewFolderFixer', title: 'Preview PHP CS Fixer Changes in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }, { command: 'phpCompanion.applyFolderFixer', title: 'Apply PHP CS Fixer Rules in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }], configuration: {
+    }, { command: 'phpCompanion.generatePhpDoc', title: 'Generate PHPDoc', category: 'SoPHP', enablement: 'editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.syncPhpDoc', title: 'Sync PHPDoc with Signature', category: 'SoPHP', enablement: 'editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.applyProjectFixer', title: 'Apply Project PHP CS Fixer Rules', category: 'SoPHP', enablement: 'isWorkspaceTrusted && editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.previewFolderFixer', title: 'Preview PHP CS Fixer Changes in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }, { command: 'phpCompanion.applyFolderFixer', title: 'Apply PHP CS Fixer Rules in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }], configuration: {
       ...coreBaseline.configuration,
       'phpCompanion.formatting.nativeStyle': { type: 'string', scope: 'resource', enum: ['phpstorm', 'baseline'], default: 'phpstorm' },
       'phpCompanion.formatting.engine': {"type": "string", "enum": ["native", "fixer"], "default": "native", "scope": "resource"},
@@ -80,6 +82,11 @@ describe('F14 public manifest baseline', () => {
       'phpCompanion.formatting.fixerRules': {"type": ["string", "object"], "default": "", "scope": "resource"},
       'phpCompanion.formatting.fixerAllowRisky': {"type": ["boolean", "null"], "default": null, "scope": "resource"},
       'phpCompanion.formatting.fixerFormatHtml': {"type": ["boolean", "null"], "default": null, "scope": "resource"},
+      'phpCompanion.formatting.fixerOnType': { type: 'array', items: { enum: [';', '}'] }, uniqueItems: true, default: [], scope: 'resource' },
+      'phpCompanion.formatting.fixerExclude': { type: 'array', items: { type: 'string' }, default: [], scope: 'resource' },
+      'phpCompanion.formatting.fixerPathMode': { type: 'string', enum: ['intersection', 'override'], default: 'intersection', scope: 'resource' },
+      'phpCompanion.formatting.fixerIgnorePhpVersion': { type: 'boolean', default: false, scope: 'resource' },
+      'phpCompanion.phpDoc.enterToGenerate': { type: 'boolean', default: true, scope: 'resource' },
       'phpCompanion.formatting.alignArrayArrows': { type: 'boolean', default: false, scope: 'resource' },
       'phpCompanion.formatting.keepChainBreaks': { type: 'boolean', default: true, scope: 'resource' },
       'phpCompanion.formatting.wrapArguments': { type: 'string', enum: ['auto', 'onePerLine'], default: 'auto', scope: 'resource' },
@@ -103,8 +110,14 @@ describe('F14 public manifest baseline', () => {
       'formatting.fixerExecutable': 'PHP CS Fixer PHP entry script or PHAR. Empty uses Composer or the pinned release.',
       'formatting.fixerPhpExecutable': 'PHP executable used to run the rules engine.',
       'formatting.fixerRules': 'Rules or rule set names to use when the project has no PHP CS Fixer configuration.',
-      'formatting.fixerAllowRisky': 'Override permission to run risky rules. Null follows the project or existing setting.',
-      'formatting.fixerFormatHtml': 'Format HTML in mixed PHP documents before running PHP CS Fixer. Null follows the legacy formatHtml setting.',
+      'formatting.fixerAllowRisky': 'Override permission to run risky rules. Null follows the project configuration.',
+      'formatting.fixerFormatHtml': 'Format HTML in mixed PHP documents before running PHP CS Fixer. Disabled by default.',
+      'formatting.fixerOnType': 'Characters that trigger PHP CS Fixer in the affected code when typed in Fixer mode.',
+      'formatting.fixerExclude': 'Workspace-relative glob patterns excluded from PHP CS Fixer.',
+      'formatting.fixerPathMode': 'How PHP CS Fixer combines the selected path with the project Finder rules.',
+      'formatting.fixerIgnorePhpVersion': 'Allow PHP CS Fixer to start even if it reports an unsupported PHP runtime.',
+      'phpDoc.enterToGenerate': 'Generate PHPDoc when Enter is pressed after /** above a PHP declaration.',
+      'phpDoc.style': 'SoPHP PHPDoc generation style and templates.',
       'formatting.nativeStyle': 'Layout preset for the native PHP formatter.',
       'formatting.printWidth': 'Preferred line width for the built-in PHP formatter.',
       'formatting.alignArrayArrows': 'Align the arrows of consecutive multiline array entries with simple keys.',
@@ -117,7 +130,7 @@ describe('F14 public manifest baseline', () => {
     const chinese = await readJson('package.nls.zh-cn.json');
     const properties = manifest.contributes?.configuration?.properties ?? {};
     expect(baseline.schema).toBe(1);
-    expect(Object.keys(properties)).toHaveLength(43);
+    expect(Object.keys(properties)).toHaveLength(49);
     expect(Object.keys(englishBaseline)).toHaveLength(32);
     for (const [name, schema] of Object.entries(properties)) {
       const suffix = name.replace(/^phpCompanion\./u, '');

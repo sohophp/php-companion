@@ -1513,7 +1513,7 @@ export async function run(): Promise<void> {
   if (process.env.PHP_COMPANION_TEST_C1_OPEN_SOURCE_PROFILE === '1') {
     for (const id of ['sohophp.php-companion', 'sohophp.php-companion-symfony', 'sohophp.php-companion-open-source-pack',
       'sohophp.twig-plus', 'redhat.vscode-yaml', 'redhat.vscode-xml', 'xdebug.php-debug',
-      'editorconfig.editorconfig', 'eiminsasete.apacheconf-snippets', 'neilbrayfield.php-docblocker']) {
+      'editorconfig.editorconfig', 'eiminsasete.apacheconf-snippets']) {
       assert.ok(vscode.extensions.getExtension(id), `The C1 Open Source Pack profile is missing ${id}.`);
     }
     assert.ok(!vscode.extensions.getExtension('bmewburn.vscode-intelephense-client')

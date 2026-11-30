@@ -34,13 +34,10 @@ async function projectFixerAt(uri: vscode.Uri, directory = false): Promise<Fixer
   if (!vscode.workspace.isTrusted || !folder || !['file', 'vscode-remote'].includes(uri.scheme)) return;
   const scope = { uri, languageId: 'php' };
   const formatting = vscode.workspace.getConfiguration('phpCompanion.formatting', scope);
-  const legacy = vscode.workspace.getConfiguration('php-cs-fixer', scope);
   const file = uri.fsPath;
   const relativePath = relative(folder.uri.fsPath, file).replaceAll('\\', '/');
-  if (legacy.get<string[]>('exclude', []).some(pattern => minimatch(relativePath, pattern, { dot: true }))) return;
-  const primaryConfig = formatting.get<string>('fixerConfig');
-  const legacyConfig = legacy.inspect<string>('config');
-  const configuredConfig = primaryConfig || legacyConfig?.workspaceFolderValue || legacyConfig?.workspaceValue || legacyConfig?.globalValue;
+  if (formatting.get<string[]>('fixerExclude', []).some(pattern => minimatch(relativePath, pattern, { dot: true }))) return;
+  const configuredConfig = formatting.get<string>('fixerConfig');
   const root = await findComposerRoot(file, folder.uri.fsPath);
   // A configuration may live in a non-Composer project or under a nested project.
   const physicalRoot = root ?? folder.uri.fsPath;
@@ -53,7 +50,7 @@ async function projectFixerAt(uri: vscode.Uri, directory = false): Promise<Fixer
       }
       if (config) break;
     }
-    if (!config && primaryConfig) throw new Error(t('fixerConfigMissing', primaryConfig));
+    if (!config) throw new Error(t('fixerConfigMissing', configuredConfig));
   } else {
     let dir = directory ? file : dirname(file);
     while (true) {
@@ -72,10 +69,7 @@ async function projectFixerAt(uri: vscode.Uri, directory = false): Promise<Fixer
     }
   }
   const cwd = config ? dirname(config) : physicalRoot;
-  const legacyExecutable = legacy.inspect<string>(process.platform === 'win32' ? 'executablePathWindows' : 'executablePath');
-  const portableExecutable = legacyExecutable?.workspaceFolderValue ?? legacyExecutable?.workspaceValue ?? legacyExecutable?.globalValue
-    ?? (process.platform === 'win32' ? legacy.get<string>('executablePath') : undefined);
-  const configuredFixer = formatting.get<string>('fixerExecutable') || portableExecutable;
+  const configuredFixer = formatting.get<string>('fixerExecutable');
   let executable = join(physicalRoot, 'vendor', 'bin', 'php-cs-fixer');
   let executeDirect = false;
   let bundled = false;
@@ -95,25 +89,21 @@ async function projectFixerAt(uri: vscode.Uri, directory = false): Promise<Fixer
   const language = vscode.workspace.getConfiguration('phpCompanion', scope);
   const preferred = language.get<string>('phpExecutablePath');
   const target = language.get<string>('phpVersion');
-  const ignorePhpVersion = legacy.get<boolean>('ignorePHPVersion');
+  const ignorePhpVersion = formatting.get<boolean>('fixerIgnorePhpVersion');
   const runtime = formatting.get<string>('fixerPhpExecutable')
     || (bundled ? await bundledFixerPhp({ preferred, target: target === 'auto' ? undefined : target, allowNewer: ignorePhpVersion }) : preferred || 'php');
-  const rules = formatting.get<string | Record<string, unknown>>('fixerRules') || legacy.get<string | Record<string, unknown>>('rules') || '@PSR12';
-  const risky = formatting.get<boolean | null>('fixerAllowRisky');
-  const legacyRisky = legacy.inspect<boolean>('allowRisky');
-  const mode = legacy.inspect<FixerInvocation['pathMode']>('pathMode');
+  const rules = formatting.get<string | Record<string, unknown>>('fixerRules') || '@PSR12';
   return { executable, executeDirect, runtime, cwd, config, bufferPrelude: fixerAssets?.bufferPrelude, ignorePhpVersion,
-    pathMode: mode?.workspaceFolderValue ?? mode?.workspaceValue ?? mode?.globalValue,
+    pathMode: formatting.get<FixerInvocation['pathMode']>('fixerPathMode'),
     rules: config ? undefined : typeof rules === 'string' ? rules : JSON.stringify(rules),
-    allowRisky: risky ?? legacyRisky?.workspaceFolderValue ?? legacyRisky?.workspaceValue ?? legacyRisky?.globalValue };
+    allowRisky: formatting.get<boolean | null>('fixerAllowRisky') ?? undefined };
 }
 
 async function layoutDocumentHtml(document: vscode.TextDocument, source: string, signal?: AbortSignal,
   editorOptions?: vscode.FormattingOptions): Promise<string> {
   const scope = { uri: document.uri, languageId: document.languageId };
   const config = vscode.workspace.getConfiguration('phpCompanion.formatting', scope);
-  const legacy = vscode.workspace.getConfiguration('php-cs-fixer', scope);
-  if (!fixerAssets || signal?.aborted || !(config.get<boolean | null>('fixerFormatHtml') ?? legacy.get<boolean>('formatHtml'))
+  if (!fixerAssets || signal?.aborted || !config.get<boolean | null>('fixerFormatHtml')
     || !/<[!a-z]/iu.test(source)) return source;
   const editor = vscode.workspace.getConfiguration('editor', scope);
   const html = vscode.workspace.getConfiguration('html.format', scope);
@@ -178,7 +168,7 @@ export async function previewProjectFixer(uri = vscode.window.activeTextEditor?.
     if (document.isDirty) { void vscode.window.showInformationMessage(t('fixerSaveFirst')); return; }
     const version = document.version;
     const options = await projectFixerFor(document);
-    if (!options) { void vscode.window.showInformationMessage(t('fixerNeedsProject')); return; }
+    if (!options) { void vscode.window.showInformationMessage(t('fixerNeedsWorkspace')); return; }
     const result = await fixProjectDocument(document, document.getText(), options);
     if (!result || document.isClosed || document.isDirty || version !== document.version) {
       void vscode.window.showInformationMessage(t('fixerChanged'));
@@ -189,23 +179,6 @@ export async function previewProjectFixer(uri = vscode.window.activeTextEditor?.
     await vscode.window.showTextDocument(preview, { preview: true, viewColumn: vscode.ViewColumn.Beside });
   } catch (error) {
     void vscode.window.showErrorMessage(t('fixerError', error instanceof Error ? error.message : String(error)));
-  }
-}
-
-async function runLegacyFixerPath(uri: vscode.Uri | undefined, output: vscode.LogOutputChannel): Promise<void> {
-  if (!uri || !vscode.workspace.isTrusted || !vscode.workspace.getWorkspaceFolder(uri) || !['file', 'vscode-remote'].includes(uri.scheme)) return;
-  try {
-    if ((await stat(uri.fsPath)).isDirectory()) { await runProjectFixerFolder(uri, output, true); return; }
-    const hasDirtyFile = (): boolean => vscode.workspace.textDocuments.some(doc => doc.uri.toString() === uri.toString() && doc.isDirty);
-    const invocation = await projectFixerAt(uri);
-    if (!invocation) return;
-    if (hasDirtyFile()) { void vscode.window.showInformationMessage(t('fixerSaveFirst')); return; }
-    const args = fixerArguments(invocation, uri.fsPath);
-    output.info(await executeFixer(invocation, ['fix', '--format=json', ...args]));
-  } catch (error) {
-    const message = t('fixerError', error instanceof Error ? error.message : String(error));
-    output.error(message);
-    void vscode.window.showErrorMessage(message);
   }
 }
 
@@ -280,23 +253,4 @@ export async function runProjectFixerFolder(uri: vscode.Uri | undefined, output:
     output.error(message);
     void vscode.window.showErrorMessage(message);
   }
-}
-
-export function registerLegacyFixerCommands(context: vscode.ExtensionContext, output: vscode.LogOutputChannel): void {
-  let commands: vscode.Disposable | undefined;
-  function update(): void {
-    if (vscode.extensions.getExtension('junstyle.php-cs-fixer')) {
-      commands?.dispose();
-      commands = undefined;
-    } else {
-      commands ??= vscode.Disposable.from(
-        vscode.commands.registerCommand('php-cs-fixer.fix', applyProjectFixer),
-        vscode.commands.registerCommand('php-cs-fixer.diff', previewProjectFixer),
-        vscode.commands.registerCommand('php-cs-fixer.fix2', (uri?: vscode.Uri) => runLegacyFixerPath(uri ?? vscode.window.activeTextEditor?.document.uri, output)),
-        vscode.commands.registerCommand('php-cs-fixer.showOutput', () => output.show(true)),
-      );
-    }
-  }
-  update();
-  context.subscriptions.push(vscode.extensions.onDidChange(update), { dispose: () => commands?.dispose() });
 }

@@ -34,7 +34,7 @@ code --user-data-dir /tmp/php-companion-user \
   --install-extension packages/php-companion-extension-pack/php-companion-open-source-pack-0.4.5.vsix
 ```
 
-核对新构建 VSIX 内的 Pack manifest 与实际安装结果：当前源码清单为 Core、SoPHP Symfony 及七个外部扩展（TwigPlus、YAML、XML、PHP Debug、EditorConfig、Apache Conf Snippets、PHP DocBlocker），共九项。确认主扩展仅在 PHP/Composer 工作区或命令触发时激活，激活时不扫描工作区；PHP 语义由 SoPHP Core 提供，项目测试默认使用 PHPUnit/Pest CLI。新 Profile 中不安装 Recommended Pack、Intelephense 或其它通用 PHP Language Server。外部扩展版本由候选安装时记录，Pack manifest 不锁定版本。
+核对新构建 VSIX 内的 Pack manifest 与实际安装结果：当前源码清单为 Core、SoPHP Symfony 及六个外部扩展（TwigPlus、YAML、XML、PHP Debug、EditorConfig、Apache Conf Snippets），共八项。确认主扩展仅在 PHP/Composer 工作区或命令触发时激活，激活时不扫描工作区；PHP 语义由 SoPHP Core 提供，项目测试默认使用 PHPUnit/Pest CLI。新 Profile 中不安装 Recommended Pack、Intelephense 或其它通用 PHP Language Server。外部扩展版本由候选安装时记录，Pack manifest 不锁定版本。
 
 ## Marketplace release
 

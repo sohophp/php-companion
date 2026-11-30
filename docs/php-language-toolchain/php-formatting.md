@@ -19,15 +19,17 @@ SoPHP 与 Dev Pack 默认使用内置排版引擎，支持整份文档、选区�
 }
 ```
 
-SoPHP 优先使用项目 Composer 安装的 PHP CS Fixer，也可以填写 `phpCompanion.formatting.fixerExecutable` 指向 PHP 入口脚本、PHAR 或包装脚本。未找到项目版本时，使用安装包自带并在执行前校验 SHA-256 的规则引擎。只有缺少此构建产物的源码环境才会尝试下载。项目以 `.php-cs-fixer.php` 或 `.php-cs-fixer.dist.php` 配置为准，也会查找旧版 `.php_cs` 配置。未配置时可使用 `fixerRules`，接受规则集字符串或规则对象。`fixerAllowRisky` 可覆盖危险规则许可。PHP 可执行文件的版本由规则引擎决定，与项目语法版本分别配置。
+Fixer 模式无需安装 Composer。SoPHP 依次选择 `phpCompanion.formatting.fixerExecutable` 显式指定的入口脚本、PHAR 或包装脚本，项目已有的 `vendor/bin/php-cs-fixer`，以及随安装包提供的 PHAR。随包 PHAR 在执行前校验 SHA-256，缺少该构建产物的源码环境才会尝试下载。项目以 `.php-cs-fixer.php` 或 `.php-cs-fixer.dist.php` 配置为准，也会查找旧版 `.php_cs` 配置。未配置时可使用 `fixerRules`，接受规则集字符串或规则对象。`fixerAllowRisky` 可覆盖危险规则许可。PHP 可执行文件的版本由规则引擎决定，与项目语法版本分别配置。
 
 已存在的文件使用真实路径执行 dry-run。项目 Finder 和依赖文件名的规则也会应用到未保存的编辑内容。编辑器预览或修复期间磁盘文件保持原内容。新建但尚无磁盘路径的文件可通过标准输入格式化，项目 Finder 排除时可先保存一次。编辑器支持统一的 LF 或 CRLF 转换。单文件修复如果同时更改内容和换行符，会产生两步撤销。需要逐字应用编码或混合换行符规则时可使用命令行 `fix`。
 
 使用随包附带的 Fixer 时，SoPHP 会从已有 PHP 可执行文件中选择兼容的版本。目标为 PHP 7.x 且项目 PHP 低于 7.4 时，会优先尝试找到 PHP 7.4，便于保留旧语法。设置 `fixerPhpExecutable` 或 CLI 的 `SOPHP_FIXER_PHP` 可以显式指定运行时。Fixer 模式也支持选区格式化，编辑器用整份缓冲区执行项目规则，只应用选区内的改动。
 
-移除旧 VS Code 插件后，SoPHP 可继续处理 `php-cs-fixer.fix`、`php-cs-fixer.diff`、`php-cs-fixer.fix2` 和 `php-cs-fixer.showOutput`。旧 `onsave` 配置可继续触发规则引擎。可在资源管理器预览目录差异，确认后应用。用 VS Code 的「配置默认格式化程序」切换到 SoPHP，以便菜单中的通用格式化命令直接使用 SoPHP。旧的分号和右大括号选项启用后，SoPHP 在输入标点时应用项目规则，只接受范围内的修改。缓冲区版本、光标或活动编辑器已发生变化的异步结果会被丢弃。
+使用 VS Code 的 `editor.defaultFormatter` 和 `editor.formatOnSave` 设置默认格式化器及保存时格式化。可在 SoPHP 命令面板修复当前文件或预览差异，也可在资源管理器预览目录差异并确认应用。
 
-在 Fixer 模式中，`phpCompanion.formatting.fixerFormatHtml` 控制是否在修复 PHP 前排版混合文档的 HTML。未显式设置时采用旧的 `php-cs-fixer.formatHtml`；两者均未设置时保留 HTML 原文。混排遵守项目 Finder，保留 PHP 字符串、内联文字间隔，以及 `pre`、`textarea` 等元素中的内容。
+在 Fixer 模式下，可将 `phpCompanion.formatting.fixerOnType` 设为 `[";", "}"]`，输入标点时只应用受影响范围内的修改。默认关闭。缓冲区版本、光标或活动编辑器发生变化时，异步结果会被丢弃。
+
+`phpCompanion.formatting.fixerExclude` 接受相对于工作区根目录的 glob 排除规则。`phpCompanion.formatting.fixerPathMode` 默认取所选路径与项目 Finder 的交集。`phpCompanion.formatting.fixerFormatHtml` 控制修复 PHP 前是否排版混合文档的 HTML，默认关闭。混排遵守项目 Finder，保留 PHP 字符串、内联文字间隔，以及 `pre`、`textarea` 等元素中的内容。
 
 ## 命令行与 CI
 

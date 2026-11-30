@@ -14,6 +14,9 @@ importers:
       '@php-companion/parser':
         specifier: workspace:*
         version: link:packages/parser
+      '@php-companion/phpdoc':
+        specifier: workspace:*
+        version: link:packages/phpdoc
       '@php-companion/plugin-api':
         specifier: workspace:*
         version: link:packages/plugin-api
