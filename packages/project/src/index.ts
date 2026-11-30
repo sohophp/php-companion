@@ -292,7 +292,7 @@ export async function findComposerRoot(startPath: string, boundary?: string): Pr
   }
 }
 
-function collectMapping(root: string, section: unknown, key: 'psr-4' | 'psr-0', development: boolean): Psr4Mapping[] {
+export function collectMapping(root: string, section: unknown, key: 'psr-4' | 'psr-0', development: boolean): Psr4Mapping[] {
   if (!section || typeof section !== 'object') return [];
   const mapping = (section as Record<string, unknown>)[key];
   if (!mapping || typeof mapping !== 'object') return [];

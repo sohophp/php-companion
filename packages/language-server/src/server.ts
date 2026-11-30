@@ -52,7 +52,7 @@ import { DEFAULT_INDEX_LIMITS, PendingChanges, createSourceCandidateSummary, ind
   type ProjectIndexLimits, type IndexProgress } from '@php-companion/index';
 import { createEditPlan, isValidPhpIdentifier } from '@php-companion/refactor';
 import { allPsr4Mappings, discoverComposerRoots, findComposerRoot, loadComposerProject, loadGeneratedClassmap, allAutoloadPaths, projectAutoloadPaths, isAutoloadPathExcluded, resolvePsr0Class, resolvePsr4Class, resolvePsr4Namespaces,
-  type ComposerProject, type Psr4Mapping } from '@php-companion/project';
+  collectMapping, type ComposerProject, type Psr4Mapping } from '@php-companion/project';
 import { symfonyPhpParameterReferenceAt, symfonyPhpParameterReferencePrefixAt, symfonyPhpParameterReferences, symfonyPhpServiceReferenceAt, symfonyPhpServiceReferencePrefixAt, symfonyPhpServiceReferences, symfonyRouteCallAt, symfonyRouteParameterCallAt, symfonyRouteNameText, symfonyXmlParameterReferenceAt, symfonyXmlParameterReferencePrefixAt, symfonyXmlParameterReferences, symfonyXmlServiceReferenceAt, symfonyXmlServiceReferencePrefixAt, symfonyXmlServiceReferences, symfonyYamlParameterReferenceAt, symfonyYamlParameterReferencePrefixAt, symfonyYamlParameterReferences, symfonyYamlRouteControllerAt, symfonyYamlServiceReferenceAt, symfonyYamlServiceReferencePrefixAt, symfonyYamlServiceReferences, type SymfonyRouteCall, type SymfonyRouteParameterCall, resolveSymfonyAutowireTypes, symfonyAutowireServiceIdAt, symfonyAutowireServiceIdReferences, type SymfonyAutowireResolution, type SymfonyCompiledMethodArgumentFact, type SymfonyCompiledPropertyArgumentFact, type SymfonyServiceFact } from '@php-companion/framework-symfony';
 import { symfonyPhpParameterDeclarations, symfonyXmlParameterDeclarations, symfonyYamlParameterDeclarations } from '@php-companion/framework-symfony';
 import { doctrineQueryMethodFacts, type DoctrineAssociationPropertyFact, type DoctrineMethodFact, type DoctrineRepositoryLookupFact } from '@php-companion/framework-doctrine';
@@ -84,6 +84,7 @@ let nextCompletionDocumentIdentity = 0;
 let parserPromise: Promise<PhpSyntaxParser> | undefined;
 let workspaceRoots: string[] = [];
 const composerRootChecks = new Map<string, Promise<void>>();
+let trustedWorkspace = false;
 let clientDiagnosticLanguage: DiagnosticLanguage = 'en';
 let workspaceFolderRoots: string[] = [];
 let workspaceFolderLocations: Array<{ uri: string; path: string; physicalPath?: string }> = [];
@@ -1569,6 +1570,10 @@ function workspaceAliasPath(path: string): string {
   return path;
 }
 
+function workspaceFolderForPath(path: string): string | undefined {
+  return workspaceFolderRoots.filter(candidate => pathWithin(candidate, path)).sort((left, right) => right.length - left.length)[0];
+}
+
 function rootForUri(uri: string): string | undefined {
   const path = pathForUri(uri); if (!path) return undefined;
   const workspacePath = workspaceAliasPath(path);
@@ -1651,6 +1656,61 @@ async function staticIncludeDefinition(document: TextDocument, offset: number): 
     if (target && (await stat(target).catch(() => undefined))?.isFile()) return pathToFileURL(target).toString();
     return undefined;
   } finally { tree.delete(); }
+}
+
+// Keep bootstrap declarations document-local. Two sites may use incompatible
+// releases of the same namespace, including while an entry is being edited.
+async function withBootstrapDeclarations<T>(document: TextDocument, names: readonly string[],
+  inspect: (workspace: SemanticWorkspace) => T): Promise<T | undefined> {
+  if (!trustedWorkspace || !names.length) return undefined;
+  const source = document.getText();
+  if (source.length > indexLimits.maxFileSizeBytes || !source.includes('/autoload.php')) return undefined;
+  const path = pathForUri(document.uri);
+  const folder = path && workspaceFolderForPath(workspaceAliasPath(path));
+  if (!folder || !path) return undefined;
+  const syntax = await parser();
+  const tree = syntax.parseTree(source);
+  const targets = new Set<string>();
+  try {
+    for (const node of tree.rootNode.descendantsOfType(['require_expression', 'require_once_expression', 'include_expression', 'include_once_expression'])) {
+      if (!node.text.includes('/autoload.php')) continue;
+      const literal = node.descendantsOfType('string')[0];
+      const target = literal && staticIncludePathAt(source, literal.startIndex, path, tree.rootNode);
+      if (!target || basename(target) !== 'autoload.php' || basename(dirname(target)) !== 'vendor') return undefined;
+      targets.add(target);
+    }
+  } finally { tree.delete(); }
+  if (targets.size !== 1) return undefined;
+  const target = [...targets][0]!;
+  const project = dirname(dirname(target));
+  if (project === folder || dirname(project) !== dirname(folder)) return undefined;
+  let declarations: SemanticWorkspace | undefined;
+  try {
+    const physicalRoot = await realpath(project);
+    if (dirname(physicalRoot) !== dirname(await realpath(folder)) || !pathWithin(physicalRoot, await realpath(target))
+      || !(await stat(target)).isFile()) return undefined;
+    const manifest = await realpath(resolve(project, 'composer.json'));
+    const info = await stat(manifest);
+    if (!pathWithin(physicalRoot, manifest) || !info.isFile() || info.size > indexLimits.maxFileSizeBytes) return undefined;
+    const mappings = collectMapping(project, JSON.parse(await readFile(manifest, 'utf8')).autoload, 'psr-4', false);
+    declarations = new SemanticWorkspace(syntax);
+    let remainingBytes = Math.min(indexLimits.maxTotalBytes, 4 * 1024 * 1024);
+    declarations.update(document.uri, source, true);
+    for (const name of [...new Set(names)].slice(0, 32)) {
+      for (const candidate of resolvePsr4Class(name, mappings).slice(0, 16)) {
+        if (!pathWithin(project, candidate)) continue;
+        const file = await realpath(candidate).catch(() => undefined);
+        if (!file || !pathWithin(physicalRoot, file)) continue;
+        const details = await stat(file);
+        if (!details.isFile() || details.size > Math.min(remainingBytes, indexLimits.maxFileSizeBytes)) continue;
+        remainingBytes -= details.size;
+        const uri = pathToFileURL(file).toString();
+        declarations.updateDeclarations(uri, documents.get(uri)?.getText() ?? await readFile(file, 'utf8'));
+        if (declarations.typeByFqcn(name)) break;
+      }
+    }
+    return inspect(declarations);
+  } catch { return undefined; } finally { declarations?.dispose(); }
 }
 
 function sameFilesystemPath(left: string | undefined, right: string): boolean {
@@ -2566,6 +2626,8 @@ async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0
     const knownGlobalConstants = new Set(catalog ? [...catalog.constants].filter(([fqcn, owners]) => !fqcn.includes('\\') && disabledOwners(owners).length).map(([fqcn]) => fqcn) : []);
     const unresolvedNewTypes = workspace.unresolvedNewTypes(document.uri);
     const unresolvedTypes = workspace.unresolvedTypeReferences(document.uri);
+    const names = [...unresolvedNewTypes, ...unresolvedTypes].map(type => type.fqcn);
+    const bootstrapTypes = await withBootstrapDeclarations(document, names, graph => new Set(names.filter(name => graph.typeByFqcn(name))));
     const unresolvedFunctions = workspace.unresolvedFunctions(document.uri, knownGlobalFunctions);
     const unresolvedConstants = workspace.unresolvedConstants(document.uri, knownGlobalConstants);
     const unavailableUses = new Map<string, { start: number; end: number; kind: 'type' | 'function' | 'constant'; fqcn: string; extensions: ConfigurablePhpExtension[] }>();
@@ -2579,14 +2641,14 @@ async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0
       for (const item of unresolvedConstants) registerUnavailable('constant', item, catalog.constants.get(item.fqcn));
     }
     const unavailableKeys = new Set(unavailableUses.keys());
-    result.diagnostics.push(...unresolvedNewTypes.filter((type) => !unavailableKeys.has(`type:${type.start}:${type.end}`)).map((type) => ({
+    result.diagnostics.push(...unresolvedNewTypes.filter((type) => !bootstrapTypes?.has(type.fqcn) && !unavailableKeys.has(`type:${type.start}:${type.end}`)).map((type) => ({
       range: { start: document.positionAt(type.start), end: document.positionAt(type.end) },
       severity: DiagnosticSeverity.Error,
       code: 'php.type.unresolved',
       source: 'SoPHP',
       message: diagnosticMessage(clientDiagnosticLanguage, 'unresolvedType', type.fqcn),
     })));
-    result.diagnostics.push(...unresolvedTypes.filter((type) => !unavailableKeys.has(`type:${type.start}:${type.end}`)).map((type) => ({
+    result.diagnostics.push(...unresolvedTypes.filter((type) => !bootstrapTypes?.has(type.fqcn) && !unavailableKeys.has(`type:${type.start}:${type.end}`)).map((type) => ({
       range: { start: document.positionAt(type.start), end: document.positionAt(type.end) },
       severity: DiagnosticSeverity.Error,
       code: 'php.type.unresolved',
@@ -4648,7 +4710,8 @@ async function hydratePreparedReferenceReceivers(workspace: SemanticWorkspace, r
 
 connection.onInitialize(async (params: InitializeParams): Promise<InitializeResult> => {
   clientDiagnosticLanguage = diagnosticLanguage(params.locale);
-  const initialization = params.initializationOptions as { phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
+  const initialization = params.initializationOptions as { trustedWorkspace?: boolean; phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
+  trustedWorkspace = initialization?.trustedWorkspace === true;
   if (initialization?.indexingMode === 'off' || initialization?.indexingMode === 'onDemand' || initialization?.indexingMode === 'progressive' || initialization?.indexingMode === 'experimental') indexingMode = initialization.indexingMode;
   versionedDiagnostics = initialization?.versionedDiagnostics === true;
   if (Number.isSafeInteger(initialization?.referenceMemoryBudgetMiB) && Number(initialization?.referenceMemoryBudgetMiB) >= 768
@@ -8318,6 +8381,20 @@ connection.onDefinition(async ({ textDocument, position }, token) => {
     if (!currentQueryDocument(document, token, queryVersion)) return [];
   }
   let locations = workspace.definition(document.uri, offset);
+  if (!locations.length && trustedWorkspace && document.getText().includes('/autoload.php')) {
+    const names = [workspace.resolvedTypeNameAt(document.uri, offset), ...workspace.memberOwnerTypeNamesAt(document.uri, offset),
+      ...workspace.unresolvedTypeReferences(document.uri).map(reference => reference.fqcn)]
+      .filter((name): name is string => Boolean(name));
+    const result = await withBootstrapDeclarations(document, names, graph => graph.definition(document.uri, offset)
+      .flatMap(location => {
+        const source = graph.source(location.uri);
+        if (source === undefined) return [];
+        const target = TextDocument.create(location.uri, 'php', 0, source);
+        return [{ uri: location.uri, range: { start: target.positionAt(location.start), end: target.positionAt(location.end) } }];
+      }));
+    if (!currentQueryDocument(document, token, queryVersion)) return [];
+    if (result?.length) return result;
+  }
   if (!locations.length && root && document.languageId === 'php' && !token.isCancellationRequested) {
     if (!await hydrateQueryFunctionDependencies(workspace, root, document.uri, offset,
       () => !currentQueryDocument(document, token, queryVersion))) return [];
