@@ -1,0 +1,2 @@
+# PhpStorm reference files are compared byte-for-byte with LF formatter output.
+test/fixtures/php-format/**/*.php text eol=lf
