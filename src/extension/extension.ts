@@ -8,6 +8,7 @@ import { VersionManager } from './versionManager.js';
 import { WorkspaceManager } from './workspaceManager.js';
 import { createPhpType, registerPhpTypePreviewProvider, type PhpTypeKind } from '../generation/createType.js';
 import { copyIdentity, CurrentDocumentDiagnostics, NamespaceCodeActions } from '../editor/currentDocument.js';
+import { PhpCliDiagnostics } from '../editor/phpCliDiagnostics.js';
 import { PhpRenameProvider } from '../refactor/rename.js';
 import { forgetRenamePreviewSnapshots, openRenamePreviewSnapshot, registerRenamePreviewProvider } from '../refactor/renamePreview.js';
 import { PHP_IMPORT_METADATA_MIME, PHP_IMPORT_PASTE_KIND, PhpImportPasteProvider, phpPasteMetadata, resolveDocumentImports } from '../paste/importPasteProvider.js';
@@ -241,6 +242,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const integrations = new IntegrationRegistry();
   const selfLanguageServer = languageServerActivationDecision().start;
   const diagnostics = new CurrentDocumentDiagnostics(versions, selfLanguageServer);
+  if (!selfLanguageServer) {
+    const refresh = (): void => {
+      void versions.refresh().catch((error: unknown) => output.warn(`Unable to refresh PHP runtime detection: ${String(error)}`));
+    };
+    context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(refresh), vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('phpCompanion.phpVersion') || event.affectsConfiguration('phpCompanion.phpExecutablePath')) refresh();
+    }));
+  }
   const delegatedSafeMoves = new Set<string>();
   const pendingSafeMoves = new Map<string, MoveReconciliation[]>();
   type ServerMoveReconciliation = { oldUri: string; newUri: string; newNamespace: string; sourceUris: string[]; declarations: Array<{ oldFqcn: string; newFqcn: string }> };
@@ -1614,7 +1623,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
       changes.map((change) => change.newText)) ?? [] }));
   });
   context.subscriptions.push(
-    output, status, versions, diagnostics, ...commands,
+    output, status, versions, diagnostics, new PhpCliDiagnostics(versions, output), ...commands,
     vscode.languages.registerCodeActionsProvider(phpSelector, new NamespaceCodeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerCodeActionsProvider(phpSelector, new ImportClassCodeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerRenameProvider(phpSelector, lazyRename),

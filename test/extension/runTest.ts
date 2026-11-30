@@ -235,7 +235,7 @@ async function main(): Promise<void> {
       { path: fixture, name: 'first' }, { path: secondFixture, name: 'second' },
       ...(runtimeFixture ? [{ path: runtimeFixture, name: 'runtime' }] : []),
       ...(realVendorFixture ? [{ path: realVendorFixture, name: 'real-vendor' }] : []),
-    ], ...(c1ValidatePhp ? { settings: { 'php.validate.executablePath': c1ValidatePhp } } : {}) }));
+    ], ...(c1ValidatePhp ? { settings: { 'php.validate.enable': true, 'php.validate.executablePath': c1ValidatePhp } } : {}) }));
     const c1ProductPaths = c1ProductsDir ? ['core', 'symfony', 'pack'].map((member) =>
       resolve(c1ProductsDir, member, 'extension')) : undefined;
     if (c1ProductPaths) {
