@@ -15516,7 +15516,7 @@ namespace Second {
           send({ id, method: 'textDocument/definition', params: { textDocument: { uri },
             position: lspPosition(source(release), source(release).indexOf(name) + 1) } });
           const reply = await output.waitFor(message => message.id === id);
-          expect(reply.result?.map((item: any) => item.uri)).toEqual([pathToFileURL(join(root, release, 'Entry.php')).toString()]);
+          expect(reply.result?.map((item: any) => item.uri)).toEqual([pathToFileURL(realpathSync.native(join(root, release, 'Entry.php'))).toString()]);
           id++;
         }
       }
