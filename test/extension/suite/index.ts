@@ -1,3 +1,4 @@
+import { verifyTestingWorkflow } from './testingWorkflow.js';
 import { verifyPhpDocAuthoring } from './phpdocAuthoring';
 import * as assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -952,6 +953,7 @@ final class ProfileTest extends TestCase {
   assert.strictEqual(Buffer.from(await vscode.workspace.fs.readFile(testResultUri)).toString('utf8'), 'passed',
     'Project PHPUnit CLI did not execute the test in the default Pack Profile');
   await verifyPhpunitTasks(workspace, phpExecutable, phpunitExecutable);
+  if (process.env.PHP_COMPANION_PACKAGED_TEST === '1') await verifyTestingWorkflow(workspace, phpExecutable, phpunitExecutable);
   await verifyOpenSourceUnionShapeFeedback(workspace);
   if (process.env.PHP_COMPANION_TEST_PROFILE_SYMFONY_CONTEXTS === '1') await verifySymfonyControllerContextBridge(workspace);
   if (process.env.PHP_COMPANION_TEST_PROFILE_REAL_VENDOR === '1') await verifyOpenSourceRealVendorFeedback(workspace);

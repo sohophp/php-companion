@@ -1,6 +1,7 @@
 import type { DiagnosticLanguage } from './diagnosticMessages.js';
 
 const titles = {
+  completeEnumMatch: ['Complete missing enum match arms', '补齐枚举 match 分支'],
   changeNamespace: ['Change namespace to {0}', '将命名空间改为 {0}'],
   renameFile: ['Rename file to {0}', '将文件重命名为 {0}'],
   removeUnusedImport: ['Remove unused import', '移除未使用的导入'],

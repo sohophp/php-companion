@@ -2,6 +2,14 @@ import * as vscode from 'vscode';
 
 const messages = {
   en: {
+    selectOldCore: 'Select old core directory',
+    selectNewCore: 'Select new core directory',
+    selectImpactSite: 'Select site directory',
+    coreImpactTitle: 'Preview shared core upgrade impact',
+    syntaxDisabled: 'CLI validation disabled',
+    outsideProject: 'Outside a Composer project',
+    unknownMapping: 'No matching Composer mapping identified',
+    sourceNotFound: 'No matching source file found.',
     fixerFolderSaveFirst: "Save modified files in this folder before running PHP CS Fixer.",
     fixerApplyFolder: "Apply the previewed PHP CS Fixer changes to {0} files?",
     docRemoveStale: "Preview removal of obsolete PHPDoc parameter",
@@ -168,6 +176,14 @@ const messages = {
     indexLimit: 'Index limit exceeded ({0} files). Narrow phpCompanion.files.exclude or raise indexing.maxFiles.',
   },
   zh: {
+    selectOldCore: '选择旧核心目录',
+    selectNewCore: '选择新核心目录',
+    selectImpactSite: '选择子站目录',
+    coreImpactTitle: '预览共享核心升级影响',
+    syntaxDisabled: 'CLI 语法检查已停用',
+    outsideProject: '无所属 Composer 项目',
+    unknownMapping: '未找到与定义路径匹配的自动加载映射',
+    sourceNotFound: '未找到对应的源码文件。',
     fixerFolderSaveFirst: "请先保存此目录里的未保存文件，再运行 PHP CS Fixer。",
     fixerApplyFolder: "将预览中的 PHP CS Fixer 修改应用到这 {0} 个文件？",
     docRemoveStale: "预览删除过期的 PHPDoc 参数标签",

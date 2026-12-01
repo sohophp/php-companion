@@ -66,7 +66,11 @@ describe('F14 public manifest baseline', () => {
       configuration: Record<string, Record<string, unknown>> & { 'phpCompanion.phpVersion': { enum: string[] } };
     };
     const phpVersion = coreBaseline.configuration['phpCompanion.phpVersion'];
-    expect({ ...core, configuration: coreConfiguration }).toEqual({ ...coreBaseline, commands: [...coreBaseline.commands, {
+    expect({ ...core, configuration: coreConfiguration }).toEqual({ ...coreBaseline, commands: [
+      { command: 'phpCompanion.previewCoreImpact', title: 'Preview Shared Core Upgrade Impact', category: 'SoPHP' },
+      { command: 'phpCompanion.showEnvironment', title: 'Show PHP Resolution Environment', category: 'SoPHP' },
+      { command: 'phpCompanion.switchTest', title: 'Switch between PHP Source and Test', category: 'SoPHP' },
+      ...coreBaseline.commands, {
       command: 'phpCompanion.moveMember', title: 'Move PHP Member with Preview', category: 'SoPHP',
       enablement: 'phpCompanion.safeRenameAvailable',
     }, {

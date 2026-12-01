@@ -22,6 +22,10 @@ The language server is enabled by default. If Intelephense is already installed,
 
 The server reads Composer metadata statically. Analysis follows the configured PHP target and handles supported PHPDoc types, generics, generators, and callable types. Dynamic code and edits whose references cannot be established may have limited results.
 
+**Show PHP Resolution Environment** lists the file’s target PHP version, syntax validator, Composer root, and F12 definition with matching autoload mappings. **Switch between PHP Source and Test** (`Ctrl+Alt+T`, macOS `Cmd+Alt+T`) uses Composer development mappings and PHPUnit suite paths. For a PHP 8.1+ enum, use Quick Fix on a `match` to insert missing cases and select the first placeholder.
+
+Run `sophp diagnose --changed` for working-tree changes or `sophp diagnose --staged` for changed PHP blobs in the index. Both accept `--json`. **Preview Shared Core Upgrade Impact** or `sophp core-impact --old DIR --new DIR --site DIR --json` compares public methods and locates statically resolved site calls affected by removals, parameter renames and new required parameters.
+
 ### Configure a project
 
 Select PHP with `SoPHP: Select PHP Version` or set the target and executable in workspace settings. Use the path seen by the extension host in WSL, SSH, or a container.
@@ -44,7 +48,7 @@ SoPHP includes PHP document and selection formatting. Choose **Format Document W
 
 Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run the project’s PHPUnit or Pest tests from the VS Code Test Explorer or `sophp test`. Use `sophp diagnose --json` to inspect saved PHP files from scripts. [Testing and diagnostics](docs/php-language-toolchain/php-testing.md). Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
 
-For scripting or AI-assisted edits, run `node <SoPHP extension>/dist/sophp.js format --check --diff src/Foo.php` from the workspace folder, or use `--write` to apply changes. The command uses the same project settings and PHP formatting engine as the editor.
+For scripting or AI-assisted edits, run `node <SoPHP extension>/dist/sophp.js format --check --diff src/Foo.php` from the workspace folder, or use `--write` to apply changes. The command uses the same project settings and PHP formatting engine as the editor. Run `node <SoPHP extension>/dist/sophp.js install-launcher` once to set up a version-independent `sophp` command.
 
 For the development plan and supported feature boundaries, see the [toolchain documentation](docs/php-language-toolchain/README.md) and [implementation status](docs/php-language-toolchain/status.md).
 
@@ -54,11 +58,15 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 
 在 VS Code 中开发 PHP 项目时，推荐通过 SoPHP Dev Pack（SoPHP 开发套件）一起安装 SoPHP、SoPHP Symfony、TwigPlus、格式化器和调试工具。套件默认启用 SoPHP 语言服务器，PHPUnit/Pest 可从 VS Code「测试」面板或 `sophp test` 运行。[在 VS Code Marketplace 获取 SoPHP Dev Pack](https://marketplace.visualstudio.com/items?itemName=sohophp.php-companion-open-source-pack)
 
+**查看当前 PHP 文件的解析环境**显示目标 PHP 版本及来源、语法检查器、Composer 根目录和光标处 F12 的定义路径及匹配的自动加载映射。**源码与测试一键切换**（`Ctrl+Alt+T`，macOS 为 `Cmd+Alt+T`）读取 Composer 开发映射和 PHPUnit 测试目录。PHP 8.1 及以上项目可在枚举 `match` 上按 `Ctrl+.` 补齐分支，首个 `null` 会被选中，直接输入即可替换。
+
+`sophp diagnose --changed` 检查工作树中有改动及未跟踪的 PHP 文件，`--staged` 检查暂存区中的改动文件内容，两者均支持 `--json`。项目配置和外部依赖沿用工作区。**预览共享核心升级对本站的影响**可依次选择旧核心、新核心和子站目录，也可运行 `sophp core-impact --old DIR --new DIR --site DIR --json`。报告列出公开方法变更、可定位的调用文件和行号、未解析调用数及跳过的文件；扫描跳过符号链接和 `vendor`、`node_modules`、`.git` 目录。
+
 在 PHP 声明上方单独输入 `/**` 后按 Enter，或执行 **SoPHP：生成 PHPDoc**。按 Tab 编辑说明及缺失的参数类型。在注释中输入 `@` 可选标签，输入 `@param 类型 $` 可补全尚未记录的参数。**按签名同步 PHPDoc** 会补齐缺失标签并保留原有说明和精细类型。项目可通过 `phpCompanion.phpDoc.style` 设置模板和对齐。若已启用 PHP DocBlocker，自动生成与标签候选交由该扩展提供，SoPHP 的显式命令仍可用。
 
 单独安装 SoPHP 即可格式化 PHP 文档或选区。通过“使用…格式化文档”选择 **SoPHP**，也可以在 PHP 的编辑器设置中将 `editor.defaultFormatter` 设为 `sohophp.php-companion` 并开启 `editor.formatOnSave`。缩进跟随编辑器设置，首选行宽为 120，可通过 `phpCompanion.formatting.printWidth` 调整。内置规则覆盖类和方法的大括号、控制结构、参数列表与链式调用，支持注释中的 `@formatter:off` 和 `@formatter:on`。
 
-AI 或脚本可从工作区根目录执行 `node <SoPHP 扩展目录>/dist/sophp.js format --write src/Foo.php`，使用与编辑器相同的项目格式化配置。把 `--write` 换成 `--check --diff` 可预览差异。
+AI 或脚本可从工作区根目录执行 `node <SoPHP 扩展目录>/dist/sophp.js format --write src/Foo.php`，使用与编辑器相同的项目格式化配置。把 `--write` 换成 `--check --diff` 可预览差异。执行一次 `node <SoPHP 扩展目录>/dist/sophp.js install-launcher` 即可安装跨版本使用的 `sophp` 命令。
 
 内置格式化跟随当前文档所属项目的 SoPHP 目标 PHP 版本。在 `phpCompanion.formatting` 下，可开启 `alignArrayArrows` 对齐连续简单键的箭头，使用 `keepChainBreaks` 保留手动链式换行，通过 `wrapArguments` 选择按行宽折行（`auto`）或每项一行（`onePerLine`）。`continuationIndent` 设置续行缩进列数，默认 0 表示跟随编辑器。PHP 8.6 项目使用排版引擎最高支持的 8.5 风格选项。
 

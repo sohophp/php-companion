@@ -10,6 +10,7 @@ import { phpRuntimePayload } from '../extension/phpRuntimePayload.js';
 import { resolvePhpVersion } from '../php-version/resolver.js';
 import { SUPPORTED_PHP_VERSIONS, type PhpVersionSetting } from '../php-version/types.js';
 import { type TestProject, testPhpExecutable } from '../testing/projectTests.js';
+import { gitInputs } from './gitInputs.js';
 import { readCliSettings } from './settings.js';
 
 interface Diagnostic {
@@ -30,12 +31,14 @@ interface FileReport {
 
 const exec = promisify(execFile);
 const severityLabels: Record<number, string> = { 1: 'error', 2: 'warning', 3: 'information', 4: 'hint' };
-const help = `Usage: sophp diagnose [--json] [--workspace DIR] [--settings FILE] [--phpstan] FILE...
+const help = `Usage: sophp diagnose [--json] [--workspace DIR] [--settings FILE] [--phpstan] (FILE... | --changed | --staged)
 
 Check saved UTF-8 PHP files using the SoPHP language server.
   --json          Write structured results to stdout (positions are zero-based).
   --workspace DIR Workspace folder (default: current directory).
   --settings FILE Include a VS Code user settings file.
+  --changed       Check changed and untracked PHP files in the working tree.
+  --staged        Check changed PHP blobs from the Git index.
   --no-index      Check only the supplied files and built-in PHP definitions.
   --phpstan       Also run the project's installed PHPStan against the supplied files.
 Exit codes: 0 no errors or warnings, 1 diagnostics found, 2 usage or execution error.`;
@@ -75,11 +78,20 @@ async function runPhpStan(root: string, files: FileReport[], version: PhpVersion
 export async function diagnoseCli(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     json: { type: 'boolean' }, workspace: { type: 'string' }, settings: { type: 'string' },
+    changed: { type: 'boolean' }, staged: { type: 'boolean' },
     'no-index': { type: 'boolean' }, phpstan: { type: 'boolean' }, help: { type: 'boolean' },
   } });
   if (values.help) { console.log(help); return 0; }
-  if (!positionals.length) throw new Error('Pass at least one PHP file.');
+  if (Number(!!positionals.length) + Number(!!values.changed) + Number(!!values.staged) !== 1)
+    throw new Error('Choose PHP files, --changed, or --staged.');
+  if (values.staged && values.phpstan) throw new Error('PHPStan reads the working tree and cannot check staged blobs.');
   const root = await realpath(resolve(values.workspace ?? '.'));
+  const inputs = values.staged || values.changed ? await gitInputs(root, !!values.staged)
+    : new Map(positionals.map(path => [path, undefined]));
+  if (!inputs.size) {
+    if (values.json) console.log(JSON.stringify({ files: [], phpstanErrors: [] }));
+    return 0;
+  }
   const settings = await readCliSettings(root, values.settings);
   const setting = <T>(key: string): T | undefined => settings['phpCompanion.' + key] as T | undefined;
   const version = setting<PhpVersionSetting>('phpVersion') ?? 'auto';
@@ -87,15 +99,15 @@ export async function diagnoseCli(args: string[]): Promise<number> {
   const configuredExecutable = setting<string>('phpExecutablePath');
   const documents = [];
   const roots = new Set([root]);
-  for (const input of new Set(positionals)) {
-    const file = await realpath(resolve(input));
+  for (const [input, blob] of inputs) {
+    const file = blob !== undefined ? input : await realpath(resolve(input));
     const path = relative(root, file);
-    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep) || !(await stat(file)).isFile()) {
+    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep) || (blob === undefined && !(await stat(file)).isFile())) {
       throw new Error(`Expected a PHP file inside the workspace: ${input}`);
     }
     const composer = await findComposerRoot(file, root);
     if (composer) roots.add(composer);
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(file));
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(blob ?? await readFile(file));
     documents.push({ file, text });
   }
   const projects = await Promise.all([...roots].map(async directory => {

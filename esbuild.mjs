@@ -2,7 +2,7 @@ import { build, context } from 'esbuild';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { ENGINE_BUILD_PLACEHOLDER, finalizeReferenceEngineBuild } from './scripts/reference-engine-build.mjs';
 
@@ -12,6 +12,7 @@ const options = {
   entryPoints: {
     extension: 'src/extension/extension.ts',
     sophp: 'src/cli/main.ts',
+    'sophp-launcher': 'src/cli/launcher.ts',
     phpFixerCli: 'src/formatting/fixerCli.ts',
     phpFormatWorker: 'src/formatting/phpFormatWorker.ts',
     'language-server': 'packages/language-server/src/server.ts',

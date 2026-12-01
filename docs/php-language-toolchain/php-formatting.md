@@ -33,7 +33,7 @@ Fixer 模式无需安装 Composer。SoPHP 依次选择 `phpCompanion.formatting.
 
 ## 命令行与 CI
 
-在 VS Code 打开的工作区根目录运行 SoPHP 安装包里的 `dist/sophp.js`。Node.js 可直接执行此文件，也可以将它绑定为命令 `sophp`。传入本次改动的 PHP 文件路径，命令只检查或修改这些文件。
+在 VS Code 打开的工作区根目录运行 SoPHP 安装包里的 `dist/sophp.js`。Node.js 可直接执行此文件，也可安装稳定的 `sophp` 命令入口。见 [启动器安装](php-testing.md#从-codex-或-ci-调用)。传入本次改动的 PHP 文件路径，命令只检查或修改这些文件。
 
 ```sh
 node "/path/to/sophp/dist/sophp.js" format --check --diff src/Foo.php

@@ -41,6 +41,7 @@ const artifacts = [
       'extension/dist/phpFormatWorker.js',
       'extension/dist/phpFixerCli.js',
       'extension/dist/sophp.js',
+      'extension/dist/sophp-launcher.js',
       'extension/dist/php-cs-fixer.phar',
       'extension/resources/PHP-CS-FIXER-NOTICES.txt',
       'extension/dist/one_ini_bg.wasm',

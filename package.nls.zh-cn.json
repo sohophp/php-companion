@@ -1,4 +1,7 @@
 {
+  "command.previewCoreImpact": "预览共享核心升级对本站的影响",
+  "command.showEnvironment": "查看当前 PHP 文件的解析环境",
+  "command.switchTest": "源码与测试一键切换",
   "config.formatting.printWidth": "内置 PHP 格式化器换行时使用的首选行宽。",
   "command.selectPhpVersion": "选择 PHP 版本",
   "command.detectPhpVersions": "检测 PHP 版本",

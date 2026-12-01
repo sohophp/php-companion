@@ -113,18 +113,8 @@ async function main(): Promise<void> {
     await writeFile(formatterExecutable, `#!/usr/bin/env bash\nexec ${quote(process.env.PHP_COMPANION_PHP_EXECUTABLE)} ${quote(process.env.PHP_COMPANION_PHP_CS_FIXER)} "$@"\n`);
     await chmod(formatterExecutable, 0o755);
   }
-  if (externalExtensions && phpunitExecutable) {
-    const proxy = join(profile, 'tools', 'phpunit-proxy.php');
-    await mkdir(join(profile, 'tools'), { recursive: true });
-    const encodedCommand = Buffer.from(resolvePhpScriptCommand(phpunitExecutable)).toString('base64');
-    await writeFile(proxy, `<?php
-$command = base64_decode('${encodedCommand}');
-$arguments = array_map('escapeshellarg', array_slice($argv, 1));
-passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($command) . ' ' . implode(' ', $arguments), $status);
-exit($status);
-`);
-    phpunitExecutable = proxy;
-  }
+  // Keep PHPUnit in the PHP process launched by the debugger.
+  if (externalExtensions && phpunitExecutable) phpunitExecutable = resolvePhpScriptCommand(phpunitExecutable);
   if (externalExtensions) await stat(externalExtensions);
   if (externalExtensions && !sourceProfile) await stat(packVsix);
   try {
@@ -321,6 +311,7 @@ abstract class AbstractController { public function generateUrl(string $route, a
         PHP_COMPANION_TEST_FORMATTER_CLI: formatterOnly ? process.env.PHP_COMPANION_PHP_CS_FIXER : undefined,
         SOPHP_FORMATTER_NAVIGATION_CONTROL: formatterNavigation ? join(fixture, 'navigation-control.json') : undefined,
         PHP_COMPANION_PHPUNIT_EXECUTABLE: phpunitExecutable,
+        PHP_COMPANION_TEST_PHP_TEST_DEBUG: process.env.PHP_COMPANION_TEST_PHP_TEST_DEBUG,
         PHP_COMPANION_TWIG_ROUTE_RENAME: twigVsix ? '1' : undefined,
       },
     });

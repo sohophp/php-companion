@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { enumMatchEdit } from './enumMatch.js';
 import { hasFollowingCallParenthesis, nextPhpTokenOffset } from './completionCallTrivia.js';
 import { PhpSyntaxParser, type PhpParserPaths, type PreparedPhpDocument } from '@php-companion/parser';
 import { SemanticWorkspace, completionIdentifierPrefix, completionMatchRank, quoteCompletionLiteral, type SemanticLocation, type SemanticUpdateResult, type PhpDeclarationNameCompletionContext, type PhpKeywordCompletionContext, type PhpInitializerCompletionKind, type TypeInfo, type TypeRename } from '@php-companion/semantic';
@@ -4817,6 +4818,8 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
   detachedComposerSources.clear();
   detachedComposerChecks.clear();
   setTargetPhpVersions(initialization?.phpVersions, initialization?.phpVersion);
+  // The CLI resolves Composer owners for its input files even when it skips indexing.
+  if (cliDiagnostics && indexingMode === 'off') workspaceRoots = [...new Set([...workspaceRoots, ...targetPhpVersionsByRoot.keys()])];
   setConfiguredExtensionAvailability(initialization?.phpExtensionAvailability);
   setFrameworkDocumentSnapshots(initialization?.frameworkDocumentSnapshots ?? { complete: true, documents: [] });
   // Build only the in-memory PHP builtins before accepting editor requests;
@@ -9372,6 +9375,19 @@ connection.onCodeAction(async (params, token) => {
   const diagnostic = context.diagnostics.find((item) => item.code === 'php.namespace.psr4');
   const expected = (diagnostic?.data as { expectedNamespace?: unknown } | undefined)?.expectedNamespace;
   const source = document.getText();
+  if (context.triggerKind !== 2 && Number(targetPhpVersion) >= 8.1 && /\bmatch\b/i.test(source)
+    && (!context.only || context.only.some(kind => CodeActionKind.QuickFix.startsWith(kind)))) {
+    const root = rootForUri(document.uri);
+    const match = await enumMatchEdit(await parser(), localWorkspace, document.uri, source, document.offsetAt(range.start),
+      async name => { if (root) await hydrateCanonicalTypes(localWorkspace, root, [name], true); });
+    if (match && currentQueryDocument(document, token, queryVersion)) {
+      const at = document.positionAt(match.start);
+      const title = codeActionTitle(clientDiagnosticLanguage, 'completeEnumMatch');
+      actions.push({ title, kind: CodeActionKind.QuickFix, edit: { documentChanges: [{
+        textDocument: { uri: document.uri, version: queryVersion }, edits: [{ range: { start: at, end: at }, newText: match.text }],
+      }] }, command: { title, command: 'phpCompanion.selectMatchExpression', arguments: [document.uri, match.cursor] } });
+    }
+  }
   if (diagnostic && typeof expected === 'string') {
     const declaration = /\bnamespace\s+([\\A-Za-z_\x80-\xff][A-Za-z0-9_\\\x80-\xff]*)\s*;/.exec(source);
     let edit: { range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string } | undefined;

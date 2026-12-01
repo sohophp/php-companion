@@ -30,7 +30,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          coverage: none
+          coverage: xdebug
           tools: phpunit:9.6.36, php-cs-fixer:3.95.22
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
@@ -70,6 +70,8 @@ jobs:
           PHP_COMPANION_PHP_EXECUTABLE: php
           PHP_COMPANION_FORMATTER_EXECUTABLE: php-cs-fixer
           PHP_COMPANION_PHPUNIT_EXECUTABLE: phpunit
+          PHP_COMPANION_TEST_PHP_TEST_DEBUG: 1
+          XDEBUG_MODE: off
       - uses: actions/upload-artifact@v7
         with:
           name: editing-resilience-Linux-X64

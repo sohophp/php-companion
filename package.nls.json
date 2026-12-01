@@ -1,4 +1,7 @@
 {
+  "command.previewCoreImpact": "Preview Shared Core Upgrade Impact",
+  "command.showEnvironment": "Show PHP Resolution Environment",
+  "command.switchTest": "Switch between PHP Source and Test",
   "config.formatting.printWidth": "Preferred line width for the built-in PHP formatter.",
   "command.selectPhpVersion": "Select PHP Version",
   "command.detectPhpVersions": "Detect PHP Versions",

@@ -129,6 +129,9 @@
       }
     },
     "commands": [
+      { "command": "phpCompanion.previewCoreImpact", "title": "%command.previewCoreImpact%", "category": "SoPHP" },
+      { "command": "phpCompanion.showEnvironment", "title": "%command.showEnvironment%", "category": "SoPHP" },
+      { "command": "phpCompanion.switchTest", "title": "%command.switchTest%", "category": "SoPHP" },
       {
         "command": "phpCompanion.selectPhpVersion",
         "title": "%command.selectPhpVersion%",
@@ -310,6 +313,7 @@
       }
     ],
     "keybindings": [
+      { "command": "phpCompanion.switchTest", "key": "ctrl+alt+t", "mac": "cmd+alt+t", "when": "editorTextFocus && editorLangId == php" },
       {
         "command": "phpCompanion.safeRename",
         "key": "f2",
@@ -1078,6 +1082,7 @@
     "@php-companion/refactor": "workspace:*",
     "@php-companion/runtime-probe": "workspace:*",
     "jsonc-parser": "3.2.0",
+    "semver": "7.8.5",
     "vscode-jsonrpc": "8.2.0",
     "vscode-languageclient": "^9.0.1"
   },
@@ -1087,6 +1092,7 @@
     "@prettier/plugin-php": "0.26.0",
     "@types/js-beautify": "1.14.3",
     "@types/node": "^22.15.0",
+    "@types/semver": "7.7.1",
     "@types/vscode": "^1.100.0",
     "@types/yauzl": "^2.10.3",
     "@typescript-eslint/eslint-plugin": "^8.46.2",

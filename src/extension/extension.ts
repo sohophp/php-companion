@@ -1,3 +1,5 @@
+import { previewCoreImpact } from '../editor/coreImpactPreview.js';
+import { showEnvironment, switchTest } from '../editor/projectNavigation.js';
 import { registerPhpDoc } from '../phpdoc/provider.js';
 import { applyProjectFixer, previewProjectFixer, runProjectFixerFolder } from '../formatting/projectFixer.js';
 import { registerPhpTests } from '../testing/provider.js';
@@ -770,6 +772,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
       return buildMoveEdits(manager.index, [{ oldUri, newUri }], (uri) => versions.stateForUri(uri)?.composer?.psr4 ?? []);
     });
   }
+  register('phpCompanion.showEnvironment', () => showEnvironment(versions, moveParser));
+  register('phpCompanion.previewCoreImpact', () => previewCoreImpact(context));
+  register('phpCompanion.switchTest', () => switchTest(versions));
+  register('phpCompanion.selectMatchExpression', (uri: string, offset: number) => {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.uri.toString() !== uri || !Number.isSafeInteger(offset) || offset < 0) return;
+    const start = editor.document.positionAt(offset), end = editor.document.positionAt(offset + 4);
+    if (editor.document.getText(new vscode.Range(start, end)) === 'null') {
+      editor.selection = new vscode.Selection(start, end);
+      editor.revealRange(editor.selection);
+    }
+  });
   register('phpCompanion.selectPhpVersion', () => versions.selectVersion());
   register('phpCompanion.detectPhpVersions', () => versions.refresh());
   register('phpCompanion.showCompatibilityReport', async () => {

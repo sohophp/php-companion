@@ -73,11 +73,7 @@ export class PhpCliDiagnostics implements vscode.Disposable {
 
   private async validate(document: vscode.TextDocument, signal: AbortSignal): Promise<void> {
     const version = document.version;
-    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-    const executable = folder
-      ? (await this.versions.ensureForUri(document.uri))?.runtime?.path
-      : await resolveExecutable(vscode.workspace.getConfiguration('phpCompanion').get<string>('phpExecutablePath')
-        || vscode.workspace.getConfiguration('php.validate').get<string>('executablePath') || 'php');
+    const executable = await syntaxExecutable(document.uri, this.versions);
     if (signal.aborted || document.version !== version || !executable || !isAbsolute(executable)) return;
     const result = await lintPhp(executable, document.getText(), signal);
     if (signal.aborted || document.version !== version || !result) return;
@@ -106,4 +102,12 @@ function lintPhp(executable: string, source: string, signal: AbortSignal): Promi
     child.stdin?.on('error', () => {});
     child.stdin?.end(source);
   });
+}
+
+export async function syntaxExecutable(uri: vscode.Uri, versions: VersionManager): Promise<string | undefined> {
+  const folder = vscode.workspace.getWorkspaceFolder(uri);
+  return folder
+    ? (await versions.ensureForUri(uri))?.runtime?.path
+    : await resolveExecutable(vscode.workspace.getConfiguration('phpCompanion').get<string>('phpExecutablePath')
+      || vscode.workspace.getConfiguration('php.validate').get<string>('executablePath') || 'php');
 }

@@ -184,12 +184,15 @@ export function exactTestFilter(test: TestDeclaration): string {
 interface RunOptions {
   signal?: AbortSignal;
   output?: (chunk: string, stream: 'stdout' | 'stderr') => void;
+  launch?: (php: string, args: string[]) => Promise<number>;
 }
 const maxReportBytes = 25 * 1024 * 1024;
 
 async function invoke(project: TestProject, php: string, arguments_: string[], options: RunOptions): Promise<number> {
   if (options.signal?.aborted) return 130;
-  const child = spawn(php, [project.executable, ...(project.config ? ['--configuration', project.config] : []), ...arguments_],
+  const args = [project.executable, ...(project.config ? ['--configuration', project.config] : []), ...arguments_];
+  if (options.launch) return options.launch(php, args);
+  const child = spawn(php, args,
     { cwd: project.root, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let killTimer: NodeJS.Timeout | undefined;
   const abort = (): void => {
@@ -229,14 +232,18 @@ async function invokeWithReport(project: TestProject, php: string, option: strin
   }
 }
 
-async function resolveTestFiles(project: TestProject, names: Set<string>, pestClasses: Set<string>, signal?: AbortSignal): Promise<Map<string, string>> {
-  const paths = new Map<string, string>();
-  const seen = new Set<string>();
+export async function projectTestPaths(project: Pick<TestProject, 'root' | 'config'>): Promise<string[]> {
   const configRoot = project.config ? dirname(project.config) : project.root;
   const configured = project.config ? asList(asList(xml(await readFile(project.config, 'utf8')).phpunit)[0]?.testsuites)
     .flatMap(group => asList(group.testsuite)).flatMap(suite => [suite.directory, suite.file].flatMap(value =>
       (Array.isArray(value) ? value : [value]).map(item => typeof item === 'string' ? item.trim()
         : typeof item?.['#text'] === 'string' ? item['#text'].trim() : '').filter(Boolean))) : [];
+  return (configured.length ? configured : ['tests']).map(path => resolve(configRoot, path));
+}
+
+async function resolveTestFiles(project: TestProject, names: Set<string>, pestClasses: Set<string>, signal?: AbortSignal): Promise<Map<string, string>> {
+  const paths = new Map<string, string>();
+  const seen = new Set<string>();
   let parser: PhpSyntaxParser | undefined;
   async function scan(path: string): Promise<void> {
     if (signal?.aborted || seen.has(path) || seen.size >= 10_000) return;
@@ -270,7 +277,7 @@ async function resolveTestFiles(project: TestProject, names: Set<string>, pestCl
     }
   }
   try {
-    for (const path of configured.length ? configured : ['tests']) await scan(resolve(configRoot, path));
+    for (const path of await projectTestPaths(project)) await scan(path);
     return paths;
   } finally { parser?.dispose(); }
 }
@@ -302,6 +309,6 @@ export async function runProjectTests(project: TestProject, php: string, selecti
     args.push(file);
   }
   const result = await invokeWithReport(project, php, '--log-junit', args, options);
-  return { exitCode: result.exitCode, cases: result.xml ? parseTestResults(result.xml, project.root) : [],
+  return { exitCode: options.launch && !result.xml && result.exitCode === 0 ? 2 : result.exitCode, cases: result.xml ? parseTestResults(result.xml, project.root) : [],
     report: result.xml !== undefined, cancelled: options.signal?.aborted ?? false };
 }

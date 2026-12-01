@@ -6,11 +6,21 @@
 
 工作区默认优先使用项目的 `vendor/bin/pest`，再尝试 `vendor/bin/phpunit`。通过 `phpCompanion.testing.framework` 可以显式选择框架。使用独立 PHAR 或不同配置时，在工作区设置中指定 `phpCompanion.testing.executable` 或 `phpCompanion.testing.configuration`。相对路径以项目根目录为准。测试使用 `phpCompanion.phpExecutablePath` 指定的运行时，或按项目配置选择本机 PHP。
 
-测试发现会运行测试框架的列表命令，项目的引导文件和测试文件可能在此时加载。测试新增或移动后，可用「刷新测试」重新发现。默认配置支持工作区内多项目。各个项目仍需安装自己的测试依赖。
+测试发现会运行测试框架的列表命令，项目的引导文件和测试文件可能在此时加载。首次发现后，保存、新增、删除或移动测试文件会自动刷新受影响项目的测试列表，保留仍存在的用例及结果。项目配置变化时会重新发现工作区目录内的测试项目。也可用「刷新测试」主动刷新。各项目需要安装自己的测试依赖。
+
+在「测试」面板对单个用例选择「调试测试」，或在用例内执行「在光标处调试测试」。需要安装 PHP Debug（`xdebug.php-debug`），并在该项目使用的 PHP CLI 中加载 Xdebug。SoPHP 会沿用正常运行时的测试框架、配置和用例筛选，无需为每个测试项目创建 `launch.json`。
 
 ## 从 Codex 或 CI 调用
 
-从 VS Code 工作区根目录运行同一个 SoPHP 安装包中的 `dist/sophp.js`。如果已将它绑定为 `sophp`，可直接使用下面的命令。
+安装一次启动器后，Codex、脚本和本地 CI 可以直接调用 `sophp`，SoPHP 更新时通常无需重新指定安装路径。需要在运行命令的环境中安装 Node.js。
+
+```sh
+node "/path/to/SoPHP/dist/sophp.js" install-launcher
+```
+
+默认安装到用户目录的 `.local/bin`，也可用 `--bin-dir` 指定 PATH 中的目录。Windows 同时生成 `sophp.cmd`。启动器按当前环境优先检查本机或远程 VS Code 扩展目录，跳过已标记弃用的版本。便携安装或自定义扩展目录可以设置 `SOPHP_EXTENSIONS_DIR`，需要固定到指定安装时设置 `SOPHP_EXTENSION_DIR`。用 `sophp --version` 确认实际使用的版本。
+
+从 VS Code 工作区根目录运行以下命令。
 
 ```sh
 sophp test --list --json
