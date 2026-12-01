@@ -15523,6 +15523,59 @@ namespace Second {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it.each(['experimental', 'progressive', 'onDemand'])('navigates from source mapped outside its Composer directory in %s mode', async (indexingMode) => {
+    const root = await mkdtemp(join(tmpdir(), 'sophp-detached-composer-'));
+    const runtime = join(root, 'runtime');
+    const sourceDirectory = join(root, 'src');
+    const vendor = join(runtime, 'vendor', 'example', 'framework');
+    const sourcePath = join(sourceDirectory, 'AccountController.php');
+    const servicePath = join(sourceDirectory, 'AccountService.php');
+    const basePath = join(vendor, 'AbstractController.php');
+    const source = '<?php namespace App; use Framework\\AbstractController; final class AccountController extends AbstractController { public function __construct(private readonly AccountService $service) {} }';
+    const uri = pathToFileURL(sourcePath).toString();
+    const manifest = { autoload: { 'psr-4': { 'App\\': '../src/' } } };
+    try {
+      await mkdir(sourceDirectory);
+      await mkdir(vendor, { recursive: true });
+      await writeFile(join(runtime, 'composer.json'), JSON.stringify(manifest));
+      await writeFile(join(runtime, 'composer.lock'), JSON.stringify({
+        packages: [{ name: 'example/framework', autoload: { 'psr-4': { 'Framework\\': '' } } }],
+      }));
+      await writeFile(sourcePath, source);
+      await writeFile(servicePath, '<?php namespace App; class AccountService {}');
+      await writeFile(basePath, '<?php namespace Framework; abstract class AbstractController {}');
+      server = spawn(process.execPath, [resolve('dist/server.js'), '--stdio'], { stdio: 'pipe' });
+      const output = messagesFrom(server);
+      server.stdin.write(encode({ jsonrpc: '2.0', id: 25, method: 'initialize', params: {
+        processId: null, capabilities: {}, rootUri: pathToFileURL(root).toString(), initializationOptions: { indexingMode, phpVersion: '8.5' },
+      } }));
+      await output.waitFor(message => message.id === 25);
+      server.stdin.write(encode({ jsonrpc: '2.0', method: 'initialized', params: {} }));
+      server.stdin.write(encode({ jsonrpc: '2.0', method: 'textDocument/didOpen', params: {
+        textDocument: { uri, languageId: 'php', version: 1, text: source },
+      } }));
+      await output.waitFor(message => message.method === 'textDocument/publishDiagnostics' && message.params.uri === uri);
+      if (indexingMode !== 'onDemand') await output.waitFor(message => message.method === 'window/logMessage'
+        && message.params?.message?.includes('[index:1] end'));
+      const definition = async (id: number, name: string, fromImport = false): Promise<string[]> => {
+        server!.stdin.write(encode({ jsonrpc: '2.0', id, method: 'textDocument/definition', params: {
+          textDocument: { uri }, position: lspPosition(source, (fromImport ? source.indexOf(name) : source.lastIndexOf(name)) + 3),
+        } }));
+        return (await output.waitFor(message => message.id === id)).result.map((location: { uri: string }) => location.uri);
+      };
+      expect(await definition(26, 'AccountController')).toEqual([uri]);
+      expect(await definition(27, 'AbstractController')).toEqual([pathToFileURL(basePath).toString()]);
+      expect(await definition(28, 'AccountService')).toEqual([pathToFileURL(servicePath).toString()]);
+      expect(await definition(31, 'AbstractController', true)).toEqual([pathToFileURL(basePath).toString()]);
+      await writeFile(join(runtime, 'composer.json'), JSON.stringify({ autoload: { 'psr-4': { 'App\\': 'app/' } } }));
+      server.stdin.write(encode({ jsonrpc: '2.0', method: 'workspace/didChangeWatchedFiles', params: {
+        changes: [{ uri: pathToFileURL(join(runtime, 'composer.json')).toString(), type: 2 }],
+      } }));
+      expect(await definition(29, 'AccountController')).toEqual([uri]);
+      expect(await definition(30, 'AbstractController')).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }, 20_000);
+
   it.each([false, true])('F04-NAV-15b scopes a Composer refresh across workspace roots, path dependency=%s', async (linked) => {
     const parent = await mkdtemp(join(tmpdir(), 'php-companion-composer-change-roots-'));
     const first = join(parent, 'first'); const second = join(parent, 'second');

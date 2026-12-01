@@ -84,6 +84,9 @@ let nextCompletionDocumentIdentity = 0;
 let parserPromise: Promise<PhpSyntaxParser> | undefined;
 let workspaceRoots: string[] = [];
 const composerRootChecks = new Map<string, Promise<void>>();
+type ComposerSourceRoot = { root: string; directory: string };
+const detachedComposerSources = new Map<string, ComposerSourceRoot[]>();
+const detachedComposerChecks = new Map<string, Promise<void>>();
 let trustedWorkspace = false;
 let clientDiagnosticLanguage: DiagnosticLanguage = 'en';
 let workspaceFolderRoots: string[] = [];
@@ -1577,7 +1580,45 @@ function workspaceFolderForPath(path: string): string | undefined {
 function rootForUri(uri: string): string | undefined {
   const path = pathForUri(uri); if (!path) return undefined;
   const workspacePath = workspaceAliasPath(path);
-  return workspaceRoots.filter((candidate) => pathWithin(candidate, workspacePath)).sort((left, right) => right.length - left.length)[0];
+  const physicalRoot = workspaceRoots.filter(candidate => pathWithin(candidate, workspacePath))
+    .sort((left, right) => right.length - left.length)[0];
+  if (!detachedComposerSources.size) return physicalRoot;
+  const folder = workspaceFolderForPath(workspacePath);
+  if (!folder || (physicalRoot && physicalRoot !== folder && pathWithin(folder, physicalRoot))) return physicalRoot;
+  const matches = detachedComposerSources.get(folder)?.filter(source => pathWithin(source.directory, workspacePath));
+  const nearest = matches?.[0];
+  if (!nearest || matches?.some(source => source.directory.length === nearest.directory.length && source.root !== nearest.root)) {
+    return physicalRoot;
+  }
+  return nearest.root;
+}
+
+async function detachedSourcesForFolder(folder: string, roots: readonly string[]): Promise<ComposerSourceRoot[]> {
+  // Preserve normal Composer root ownership. Detached manifests can claim
+  // explicitly autoloaded siblings within their own workspace folder.
+  if (roots.includes(folder)) return [];
+  const projects = await Promise.all(roots.map(root => composerProjectForRoot(root)));
+  return projects.flatMap((project, index) => {
+    if (!project) return [];
+    const root = roots[index]!;
+    return projectAutoloadPaths(project).filter(directory => pathWithin(folder, directory) && !pathWithin(root, directory))
+      .map(directory => ({ root, directory }));
+  }).sort((left, right) => right.directory.length - left.directory.length);
+}
+
+async function ensureDetachedComposerSources(folder: string): Promise<void> {
+  let pending = detachedComposerChecks.get(folder);
+  if (!pending) {
+    pending = (async (): Promise<void> => {
+      const discovery = await discoverComposerRoots(folder);
+      const sources = discovery.complete ? await detachedSourcesForFolder(folder, discovery.roots) : [];
+      if (detachedComposerChecks.get(folder) !== pending || shuttingDown) return;
+      detachedComposerSources.set(folder, sources);
+      workspaceRoots = [...new Set([...workspaceRoots, ...sources.map(source => source.root)])];
+    })();
+    detachedComposerChecks.set(folder, pending);
+  }
+  await pending;
 }
 
 function pathForUri(uri: string): string | undefined {
@@ -1802,16 +1843,20 @@ function semanticForKey(key: string): Promise<SemanticWorkspace> {
 function semanticForRoot(root: string): Promise<SemanticWorkspace> { return semanticForKey(`root:${root}`); }
 async function ensureComposerRootForUri(uri: string): Promise<void> {
   if (indexingMode !== 'onDemand') return;
-  const path = pathForUri(uri);
-  if (!path) return;
-  const folder = workspaceFolderRoots.filter((candidate) => pathWithin(candidate, path))
-    .sort((left, right) => right.length - left.length)[0];
+  const uriPath = pathForUri(uri);
+  if (!uriPath) return;
+  const path = workspaceAliasPath(uriPath);
+  const folder = workspaceFolderForPath(path);
   if (!folder) return;
   let pending = composerRootChecks.get(path);
   if (!pending) {
     pending = (async (): Promise<void> => {
       const project = await findComposerRoot(path, folder);
-      if (!project || workspaceRoots.includes(project)) return;
+      if (!project) {
+        if (!detachedComposerSources.has(folder)) await ensureDetachedComposerSources(folder);
+        return;
+      }
+      if (workspaceRoots.includes(project)) return;
       const ownerRoot = workspaceRoots.filter((candidate) => pathWithin(candidate, project))
         .sort((left, right) => right.length - left.length)[0];
       const owner = ownerRoot ? await composerProjectForRoot(ownerRoot) : undefined;
@@ -3071,6 +3116,12 @@ async function indexWorkspace(generation: number, changedComposerPaths?: readonl
   try {
     const discoveries = await Promise.all(workspaceFolderRoots.map((root) => discoverComposerRoots(root, { shouldContinue })));
     if (!shouldContinue()) return;
+    const detachedSources = await Promise.all(discoveries.map((result, index) =>
+      result.complete ? detachedSourcesForFolder(workspaceFolderRoots[index]!, result.roots) : []));
+    if (!shouldContinue()) return;
+    detachedComposerChecks.clear();
+    detachedComposerSources.clear();
+    detachedSources.forEach((sources, index) => detachedComposerSources.set(workspaceFolderRoots[index]!, sources));
     workspaceRoots = [...new Set(discoveries.flatMap((result, index) => result.roots.length ? result.roots : [workspaceFolderRoots[index]!]))];
     for (const result of discoveries) for (const warning of result.warnings) connection.console.warn(warning);
     const affectedFolders = changedComposerPaths && workspaceFolderRoots.filter((folder) =>
@@ -3111,16 +3162,19 @@ async function indexWorkspace(generation: number, changedComposerPaths?: readonl
       const refreshTimer = symfonyContainerRefreshTimers.get(oldRoot); if (refreshTimer) clearTimeout(refreshTimer); symfonyContainerRefreshTimers.delete(oldRoot);
     }
     for (const [key, candidate] of semanticWorkspaces) {
-      if (!key.startsWith('root:')) continue;
+      if (key !== 'loose' && !key.startsWith('root:')) continue;
       const workspace = await candidate;
-      for (const document of documents.all()) if (key !== `root:${rootForUri(document.uri)}`) workspace.remove(document.uri);
+      for (const document of documents.all()) {
+        const root = rootForUri(document.uri);
+        if (key !== (root ? `root:${root}` : 'loose')) workspace.remove(document.uri);
+      }
     }
     // Root discovery can move an already open file from a parent Composer
     // project into a newly added nested project without another didOpen event.
     for (const document of documents.all()) {
       if (document.languageId !== 'php') continue;
-      const root = rootForUri(document.uri); if (!root) continue;
-      const workspace = await semanticForRoot(root);
+      const root = rootForUri(document.uri);
+      const workspace = await (root ? semanticForRoot(root) : semanticForKey('loose'));
       if (workspace.source(document.uri) !== document.getText()) workspace.update(document.uri, document.getText(), true);
     }
     const rootsToIndex = scanAllRoots ? workspaceRoots : workspaceRoots.filter((root) =>
@@ -4754,6 +4808,8 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
   workspaceFolderRoots = workspaceFolderLocations.map((location) => location.path);
   workspaceRoots = [...workspaceFolderRoots];
   composerRootChecks.clear();
+  detachedComposerSources.clear();
+  detachedComposerChecks.clear();
   setTargetPhpVersions(initialization?.phpVersions, initialization?.phpVersion);
   setConfiguredExtensionAvailability(initialization?.phpExtensionAvailability);
   setFrameworkDocumentSnapshots(initialization?.frameworkDocumentSnapshots ?? { complete: true, documents: [] });
@@ -6278,8 +6334,8 @@ async function processWatchedFileChanges(changes: readonly { uri: string; type: 
       }
     }
     if (basename(path) === 'composer.json' || basename(path) === 'composer.lock') {
-      if (!root) continue;
-      invalidateComposerProject(root);
+      if (!workspaceFolderForPath(workspaceAliasPath(path))) continue;
+      invalidateComposerProject(workspaceAliasPath(dirname(path)));
       invalidateCandidates(change.uri); changedComposerPaths.push(path); continue;
     }
     if (!root) continue;
@@ -9638,6 +9694,8 @@ connection.onShutdown(async () => {
   workspaceFolderRoots = [];
   workspaceFolderLocations = [];
   composerRootChecks.clear();
+  detachedComposerSources.clear();
+  detachedComposerChecks.clear();
 });
 
 documents.listen(connection);
