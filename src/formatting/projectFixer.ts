@@ -1,22 +1,12 @@
 import { readFile, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, relative } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { createTwoFilesPatch } from 'diff';
-import { minimatch } from 'minimatch';
 import * as vscode from 'vscode';
-import { findComposerRoot } from '../composer/project.js';
 import { t } from '../extension/localize.js';
 import { uniformEndOfLine } from './editorFixerEdits.js';
-import { verifiedFixerRelease } from './fixerRelease.js';
-import { bundledFixerPhp } from './fixerRuntime.js';
-import { executeFixer, fixerArguments, fixerIncludesPath, fixSource, isFixerPhpEntry, type FixerInvocation } from './fixerEngine.js';
-import type { HtmlLayoutRequest } from './mixedHtml.js';
+import { executeFixer, fixerArguments, fixerIncludesPath, type FixerInvocation } from './fixerEngine.js';
 
-const configNames = ['.php-cs-fixer.php', '.php-cs-fixer.dist.php', '.php_cs', '.php_cs.dist'];
-
-async function isFile(path: string): Promise<boolean> {
-  try { return (await stat(path)).isFile(); } catch { return false; }
-}
+import { fixProjectSource, mixedHtmlRequest, resolveProjectFixer } from './projectFixerCore.js';
 
 let fixerAssets: { bufferPrelude: string; bundledFixer: string; workerPath: string } | undefined;
 
@@ -35,68 +25,9 @@ async function projectFixerAt(uri: vscode.Uri, directory = false): Promise<Fixer
   const scope = { uri, languageId: 'php' };
   const formatting = vscode.workspace.getConfiguration('phpCompanion.formatting', scope);
   const file = uri.fsPath;
-  const relativePath = relative(folder.uri.fsPath, file).replaceAll('\\', '/');
-  if (formatting.get<string[]>('fixerExclude', []).some(pattern => minimatch(relativePath, pattern, { dot: true }))) return;
-  const configuredConfig = formatting.get<string>('fixerConfig');
-  const root = await findComposerRoot(file, folder.uri.fsPath);
-  // A configuration may live in a non-Composer project or under a nested project.
-  const physicalRoot = root ?? folder.uri.fsPath;
-  let config: string | undefined;
-  if (configuredConfig) {
-    for (const candidate of configuredConfig.split(';').map(value => value.trim()).filter(Boolean)) {
-      for (const base of [physicalRoot, join(folder.uri.fsPath, '.vscode')]) {
-        const path = resolve(base, candidate);
-        if (await isFile(path)) { config = path; break; }
-      }
-      if (config) break;
-    }
-    if (!config) throw new Error(t('fixerConfigMissing', configuredConfig));
-  } else {
-    let dir = directory ? file : dirname(file);
-    while (true) {
-      for (const name of configNames) {
-        const candidate = join(dir, name);
-        if (await isFile(candidate)) { config = candidate; break; }
-      }
-      if (config || dir === physicalRoot || dir === dirname(dir)) break;
-      dir = dirname(dir);
-    }
-    if (!config) {
-      for (const name of configNames) {
-        const candidate = join(folder.uri.fsPath, '.vscode', name);
-        if (await isFile(candidate)) { config = candidate; break; }
-      }
-    }
-  }
-  const cwd = config ? dirname(config) : physicalRoot;
-  const configuredFixer = formatting.get<string>('fixerExecutable');
-  let executable = join(physicalRoot, 'vendor', 'bin', 'php-cs-fixer');
-  let executeDirect = false;
-  let bundled = false;
-  if (configuredFixer) {
-    const path = resolve(physicalRoot, configuredFixer);
-    if (await isFile(path)) {
-      executable = path;
-      executeDirect = !await isFixerPhpEntry(path);
-    } else if (/^[\w.-]+$/u.test(configuredFixer) && !/\.(?:php|phar)$/iu.test(configuredFixer)) {
-      executable = configuredFixer;
-      executeDirect = true;
-    } else throw new Error(t('fixerConfigMissing', path));
-  } else if (!await isFile(executable)) {
-    executable = await verifiedFixerRelease(fixerAssets?.bundledFixer);
-    bundled = true;
-  }
   const language = vscode.workspace.getConfiguration('phpCompanion', scope);
-  const preferred = language.get<string>('phpExecutablePath');
-  const target = language.get<string>('phpVersion');
-  const ignorePhpVersion = formatting.get<boolean>('fixerIgnorePhpVersion');
-  const runtime = formatting.get<string>('fixerPhpExecutable')
-    || (bundled ? await bundledFixerPhp({ preferred, target: target === 'auto' ? undefined : target, allowNewer: ignorePhpVersion }) : preferred || 'php');
-  const rules = formatting.get<string | Record<string, unknown>>('fixerRules') || '@PSR12';
-  return { executable, executeDirect, runtime, cwd, config, bufferPrelude: fixerAssets?.bufferPrelude, ignorePhpVersion,
-    pathMode: formatting.get<FixerInvocation['pathMode']>('fixerPathMode'),
-    rules: config ? undefined : typeof rules === 'string' ? rules : JSON.stringify(rules),
-    allowRisky: formatting.get<boolean | null>('fixerAllowRisky') ?? undefined };
+  return resolveProjectFixer(file, folder.uri.fsPath, directory, key => formatting.get(key), key => language.get(key),
+    fixerAssets, path => t('fixerConfigMissing', path));
 }
 
 async function layoutDocumentHtml(document: vscode.TextDocument, source: string, signal?: AbortSignal,
@@ -107,20 +38,9 @@ async function layoutDocumentHtml(document: vscode.TextDocument, source: string,
     || !/<[!a-z]/iu.test(source)) return source;
   const editor = vscode.workspace.getConfiguration('editor', scope);
   const html = vscode.workspace.getConfiguration('html.format', scope);
-  function tags(key: string): string[] | undefined {
-    const value = html.get<string | string[]>(key);
-    return typeof value === 'string' ? value.split(',').map(tag => tag.trim()).filter(Boolean) : value;
-  }
-  const request: HtmlLayoutRequest = { kind: 'html', source, phpVersion: '8.6', options: {
-    indent_size: editorOptions?.tabSize ?? editor.get<number>('tabSize', 4),
-    indent_with_tabs: !(editorOptions?.insertSpaces ?? editor.get<boolean>('insertSpaces', true)),
-    eol: document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
-    wrap_line_length: html.get('wrapLineLength'), wrap_attributes: html.get('wrapAttributes'),
-    wrap_attributes_min_attrs: html.get('wrapAttributesMinAttrs'), wrap_attributes_indent_size: html.get('wrapAttributesIndentSize'),
-    indent_inner_html: html.get('indentInnerHtml'), preserve_newlines: html.get('preserveNewLines'),
-    max_preserve_newlines: html.get('maxPreserveNewLines'), content_unformatted: tags('contentUnformatted'),
-    unformatted: tags('unformatted'), extra_liners: tags('extraLiners'),
-  } };
+  const request = mixedHtmlRequest(source, document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
+    editorOptions ?? { tabSize: editor.get<number>('tabSize', 4), insertSpaces: editor.get<boolean>('insertSpaces', true) },
+    key => html.get(key));
   const worker = new Worker(fixerAssets.workerPath, { workerData: request });
   const abort = (): void => { void worker.terminate(); };
   signal?.addEventListener('abort', abort, { once: true });
@@ -142,16 +62,7 @@ export async function fixProjectDocument(document: vscode.TextDocument, source: 
   });
   if (!bytes && !await fixerIncludesPath(options, file, signal)) return { text: source };
   const prepared = applyHtml ? await layoutDocumentHtml(document, source, signal, editorOptions) : source;
-  if (signal?.aborted) return;
-  const decoded = bytes && new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  const dirty = decoded !== undefined && (prepared !== source || decoded.replace(/^\uFEFF/u, '') !== prepared);
-  const result = await fixSource(options, dirty ? prepared : decoded ?? prepared, bytes ? file : undefined, signal, dirty);
-  if (bytes && !(await readFile(file)).equals(bytes)) return;
-  if (prepared !== source && bytes && !result.consumed) return { text: source };
-  const text = result.text.replace(/^\uFEFF/u, '');
-  if (prepared === source) return { text, diff: result.diff };
-  const name = relative(options.cwd, file).replaceAll('\\', '/');
-  return { text, diff: source === text ? undefined : createTwoFilesPatch('a/' + name, 'b/' + name, source, text) };
+  return fixProjectSource(file, source, prepared, bytes, options, signal);
 }
 
 export async function previewProjectFixer(uri = vscode.window.activeTextEditor?.document.uri): Promise<void> {

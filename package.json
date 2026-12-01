@@ -41,6 +41,7 @@
     "onCommand:phpCompanion.optimizeImports"
   ],
   "main": "./dist/extension.js",
+  "bin": { "sophp": "./dist/sophp.js" },
   "files": [
     "dist",
     "resources/icon.png",
@@ -1061,6 +1062,7 @@
     "@php-companion/provider-symfony-services": "workspace:*",
     "@php-companion/refactor": "workspace:*",
     "@php-companion/runtime-probe": "workspace:*",
+    "jsonc-parser": "3.2.0",
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {

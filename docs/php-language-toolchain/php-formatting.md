@@ -33,6 +33,21 @@ Fixer 模式无需安装 Composer。SoPHP 依次选择 `phpCompanion.formatting.
 
 ## 命令行与 CI
 
+在 VS Code 打开的工作区根目录运行 SoPHP 安装包里的 `dist/sophp.js`。Node.js 可直接执行此文件，也可以将它绑定为命令 `sophp`。传入本次改动的 PHP 文件路径，命令只检查或修改这些文件。
+
+```sh
+node "/path/to/sophp/dist/sophp.js" format --check --diff src/Foo.php
+node "/path/to/sophp/dist/sophp.js" format --write src/Foo.php src/Bar.php
+```
+
+默认只检查。退出码 `0` 表示成功，`1` 表示检查发现格式差异，`2` 表示输入或格式化出错。可用 `--workspace DIR` 指定工作区文件夹，文件参数相对于命令运行目录。WSL 或 Remote 项目应在相同环境中运行命令，让 PHP 版本探测使用相同的运行时。
+
+命令读取该工作区文件夹内的 `.vscode/settings.json`，支持 JSONC 和 `[php]` 覆盖。将共享规则放入项目设置、`.editorconfig` 或 PhpStorm 项目样式，可让 AI、CI 和 VS Code 的整文档格式化使用相同配置。需要复现个人 VS Code 设置时，通过 `--settings FILE` 传入相同 Profile 的设置文件。SoPHP 的整文档格式化采用配置的缩进，原生 PhpStorm 模式仍优先采用文件适用的项目样式。CLI 格式化磁盘上的 UTF-8 文件，编辑器格式化当前缓冲区。
+
+`sophp format` 会根据 `phpCompanion.formatting.engine` 选择引擎。Fixer 模式会运行项目的 PHP CS Fixer 配置，请在信任的项目中使用。
+
+### 直接调用 PHP CS Fixer
+
 在项目根目录运行安装包里的 `phpFixerCli.js`。启动器向 PHP CS Fixer 透传参数和退出码，优先使用项目的 Composer 版本。可使用 `SOPHP_FIXER_PHP` 指定 PHP 路径，并使用 `SOPHP_FIXER_EXECUTABLE` 显式指定 PHP CS Fixer 脚本或 PHAR。
 
 ```sh

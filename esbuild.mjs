@@ -2,6 +2,7 @@ import { build, context } from 'esbuild';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { ENGINE_BUILD_PLACEHOLDER, finalizeReferenceEngineBuild } from './scripts/reference-engine-build.mjs';
 
@@ -10,6 +11,7 @@ const production = process.argv.includes('--production');
 const options = {
   entryPoints: {
     extension: 'src/extension/extension.ts',
+    sophp: 'src/formatting/formatCli.ts',
     phpFixerCli: 'src/formatting/fixerCli.ts',
     phpFormatWorker: 'src/formatting/phpFormatWorker.ts',
     'language-server': 'packages/language-server/src/server.ts',
@@ -22,6 +24,7 @@ const options = {
   outdir: 'dist',
   write: false,
   external: ['vscode'],
+  alias: { 'jsonc-parser': fileURLToPath(new URL('node_modules/jsonc-parser/lib/esm/main.js', import.meta.url)) },
   format: 'cjs',
   platform: 'node',
   target: 'node20',

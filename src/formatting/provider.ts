@@ -3,7 +3,7 @@ import type { PhpVersionSetting } from '../php-version/types.js';
 import { Worker } from 'node:worker_threads';
 import * as vscode from 'vscode';
 import { fixProjectDocument, projectFixerFor, setProjectFixerAssets } from './projectFixer.js';
-import { readProjectFormattingSettings, type ProjectFormattingSettings } from './phpStormSettings.js';
+import { nativeFormatRequest } from './nativeRequest.js';
 import { scopedFixerEdits, uniformEndOfLine } from './editorFixerEdits.js';
 import { t } from '../extension/localize.js';
 import type { FormatRequest, GapEdit, PhpSyntaxRequest, PhpTypingRequest } from './phpFormat.js';
@@ -50,6 +50,11 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
       return current() ? asTextEdits(edits) : [];
     };
     const config = vscode.workspace.getConfiguration('phpCompanion.formatting', document);
+    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+    if (!range && !onType && folder && !document.isUntitled) {
+      const settings = vscode.workspace.getConfiguration('editor', { uri: document.uri, languageId: document.languageId });
+      options = { tabSize: settings.get('tabSize', 4), insertSpaces: settings.get('insertSpaces', true) };
+    }
     if (!onType && vscode.workspace.isTrusted && config.get('engine') === 'fixer' && !document.isUntitled) {
       const controller = new AbortController();
       const cancel = token.onCancellationRequested(() => controller.abort());
@@ -106,28 +111,16 @@ export function registerPhpFormatting(context: vscode.ExtensionContext, versions
         cancel.dispose();
       }
     }
-    const nativeStyle = config.get<FormatRequest['nativeStyle']>('nativeStyle', 'phpstorm');
-    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-    const project: ProjectFormattingSettings = nativeStyle === 'phpstorm' && folder && !document.isUntitled
-      ? await readProjectFormattingSettings(document.uri.fsPath, folder.uri.fsPath).catch(() => ({}))
-      : {};
-    if (!current()) return [];
-    function selected<T>(key: string, projectValue: T | undefined, baseline: T): T {
-      const item = config.inspect<T>(key);
-      return item?.workspaceFolderLanguageValue ?? item?.workspaceLanguageValue ?? item?.globalLanguageValue
-        ?? item?.workspaceFolderValue ?? item?.workspaceValue ?? item?.globalValue ?? projectValue ?? baseline;
-    }
-    const request: FormatRequest = {
-      phpVersion, nativeStyle, phpStorm: project.phpStorm,
-      alignArrayArrows: selected('alignArrayArrows', project.alignArrayArrows, false),
-      keepChainBreaks: selected('keepChainBreaks', project.keepChainBreaks, true),
-      wrapArguments: selected<FormatRequest['wrapArguments']>('wrapArguments', undefined, undefined),
-      continuationIndent: selected('continuationIndent', project.continuationIndent, 0),
-      source: document.getText(), tabSize: project.tabSize ?? options.tabSize, insertSpaces: project.insertSpaces ?? options.insertSpaces,
-      printWidth: selected('printWidth', project.printWidth, 120),
+    const request = await nativeFormatRequest({
+      phpVersion, source: document.getText(), ...options,
       endOfLine: document.eol === vscode.EndOfLine.CRLF ? 'crlf' : 'lf',
       onType, range: range && { start: document.offsetAt(range.start), end: document.offsetAt(range.end) },
-    };
+    }, <T>(key: string): T | undefined => {
+      const item = config.inspect<T>(key);
+      return item?.workspaceFolderLanguageValue ?? item?.workspaceLanguageValue ?? item?.globalLanguageValue
+        ?? item?.workspaceFolderValue ?? item?.workspaceValue ?? item?.globalValue;
+    }, folder && !document.isUntitled ? { file: document.uri.fsPath, root: folder.uri.fsPath } : undefined);
+    if (!current()) return [];
     const edits = await runWorker<GapEdit[]>(request, token, []);
     return current() ? asTextEdits(edits) : [];
   };

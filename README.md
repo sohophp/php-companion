@@ -44,6 +44,8 @@ SoPHP includes PHP document and selection formatting. Choose **Format Document W
 
 Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run PHPUnit and Pest through the project CLI. Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
 
+For scripting or AI-assisted edits, run `node <SoPHP extension>/dist/sophp.js format --check --diff src/Foo.php` from the workspace folder, or use `--write` to apply changes. The command uses the same project settings and PHP formatting engine as the editor.
+
 For the development plan and supported feature boundaries, see the [toolchain documentation](docs/php-language-toolchain/README.md) and [implementation status](docs/php-language-toolchain/status.md).
 
 ## 简体中文
@@ -55,6 +57,8 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 在 PHP 声明上方单独输入 `/**` 后按 Enter，或执行 **SoPHP：生成 PHPDoc**。按 Tab 编辑说明及缺失的参数类型。在注释中输入 `@` 可选标签，输入 `@param 类型 $` 可补全尚未记录的参数。**按签名同步 PHPDoc** 会补齐缺失标签并保留原有说明和精细类型。项目可通过 `phpCompanion.phpDoc.style` 设置模板和对齐。若已启用 PHP DocBlocker，自动生成与标签候选交由该扩展提供，SoPHP 的显式命令仍可用。
 
 单独安装 SoPHP 即可格式化 PHP 文档或选区。通过“使用…格式化文档”选择 **SoPHP**，也可以在 PHP 的编辑器设置中将 `editor.defaultFormatter` 设为 `sohophp.php-companion` 并开启 `editor.formatOnSave`。缩进跟随编辑器设置，首选行宽为 120，可通过 `phpCompanion.formatting.printWidth` 调整。内置规则覆盖类和方法的大括号、控制结构、参数列表与链式调用，支持注释中的 `@formatter:off` 和 `@formatter:on`。
+
+AI 或脚本可从工作区根目录执行 `node <SoPHP 扩展目录>/dist/sophp.js format --write src/Foo.php`，使用与编辑器相同的项目格式化配置。把 `--write` 换成 `--check --diff` 可预览差异。
 
 内置格式化跟随当前文档所属项目的 SoPHP 目标 PHP 版本。在 `phpCompanion.formatting` 下，可开启 `alignArrayArrows` 对齐连续简单键的箭头，使用 `keepChainBreaks` 保留手动链式换行，通过 `wrapArguments` 选择按行宽折行（`auto`）或每项一行（`onePerLine`）。`continuationIndent` 设置续行缩进列数，默认 0 表示跟随编辑器。PHP 8.6 项目使用排版引擎最高支持的 8.5 风格选项。
 

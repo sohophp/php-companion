@@ -35,6 +35,9 @@ importers:
       '@php-companion/runtime-probe':
         specifier: workspace:*
         version: link:packages/runtime-probe
+      jsonc-parser:
+        specifier: 3.2.0
+        version: 3.2.0
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
