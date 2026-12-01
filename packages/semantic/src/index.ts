@@ -12916,8 +12916,7 @@ export class SemanticWorkspace {
     const parameterDeclaration = syntaxTree && deepestLocalSyntax(syntaxTree.rootNode,
       openingOffset, openingOffset, (node) => node.type === 'formal_parameters' && node.startIndex === openingOffset);
     const prefix = before.slice(0, before.length - functionCall[0].length);
-    if ((enclosing?.argumentsStart === openingOffset && (enclosing.kind === 'method' || enclosing.kind === 'static-method'))
-      || /(?:->|::)\s*$/u.test(prefix)) {
+    if (/(?:->|::)\s*$/u.test(prefix)) {
       // An unresolved member cannot borrow the signature of a same-named free function.
       return [];
     }
