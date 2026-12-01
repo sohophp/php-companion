@@ -1,5 +1,6 @@
 import * as assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
+import { relative } from 'node:path';
 import * as vscode from 'vscode';
 
 export async function verifyPhpunitTasks(
@@ -70,7 +71,7 @@ final class ProfileTaskTest extends PHPUnit\\Framework\\TestCase {
   assert.deepStrictEqual(witnesses.map(row => row.value), [42, 41, 42]);
   for (const witness of witnesses) {
     assert.strictEqual(vscode.Uri.file(witness.cwd).fsPath, workspace.uri.fsPath); assert.strictEqual(witness.sapi, 'cli');
-    assert.strictEqual(witness.binary, expectedRuntime.binary);
+    assert.strictEqual(relative(witness.binary, expectedRuntime.binary), '', 'PHPUnit used a different PHP executable');
     assert.strictEqual(witness.version, expectedRuntime.version); assert.match(witness.version, /^\d+\.\d+\.\d+/u);
     assert.ok(witness.pid > 0);
   }
