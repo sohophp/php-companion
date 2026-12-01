@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-02
+
+- Coordinate the Symfony extension with the SoPHP 0.6.0 release.
+
 ## 0.5.1 - 2026-12-01
 
 - Coordinate the Symfony extension version with SoPHP and Dev Pack 0.5.1.

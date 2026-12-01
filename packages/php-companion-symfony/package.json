@@ -2,7 +2,7 @@
   "name": "php-companion-symfony",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "sohophp",
   "license": "MIT",
   "repository": {

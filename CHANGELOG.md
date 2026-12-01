@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 - 2026-12-02
+
+- Inspect PHP resolution and shared-core upgrade impact, navigate between source and tests, and complete enum match arms.
+- Run and debug PHPUnit/Pest from the editor, use the standalone formatter and launcher, and diagnose changed or staged PHP files.
+
 ## 0.5.1 - 2026-12-01
 
 - Resolve definitions across detached Composer autoload directories and navigate class imports to their declarations.

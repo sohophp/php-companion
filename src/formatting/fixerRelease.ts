@@ -21,7 +21,10 @@ async function install(): Promise<string> {
     return undefined;
   });
   if (existing && validFixerRelease(existing)) return file;
-  const response = await fetch('https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/releases/download/v' + version + '/php-cs-fixer.phar', {
+  // GitHub redirects release assets to expiring signed URLs. Request a fresh redirect on a cache miss.
+  const url = new URL('https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/releases/download/v' + version + '/php-cs-fixer.phar');
+  url.searchParams.set('download', randomUUID());
+  const response = await fetch(url, {
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok || !response.body) throw new Error('Could not download PHP CS Fixer: HTTP ' + response.status);

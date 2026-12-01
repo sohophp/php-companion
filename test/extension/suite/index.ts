@@ -624,7 +624,6 @@ async function verifyOpenSourceProfile(workspace: vscode.WorkspaceFolder): Promi
   const formatterExecutable = process.env.PHP_COMPANION_PHP_CS_FIXER;
   const phpExecutable = process.env.PHP_COMPANION_PHP_EXECUTABLE;
   const phpunitExecutable = process.env.PHP_COMPANION_PHPUNIT_EXECUTABLE;
-  assert.ok(formatterExecutable, 'Open Source Profile test requires PHP_COMPANION_PHP_CS_FIXER');
   assert.ok(phpExecutable, 'Open Source Profile test requires PHP_COMPANION_PHP_EXECUTABLE');
   assert.ok(phpunitExecutable, 'Open Source Profile test requires PHP_COMPANION_PHPUNIT_EXECUTABLE');
   const extensionIds = [
@@ -832,7 +831,7 @@ function inspectProfileScalar(ProfileScalar $service): void { $value = $service-
 return (new PhpCsFixer\\Config())->setRules(['@PSR12' => true])->setFinder(PhpCsFixer\\Finder::create()->in(__DIR__ . '/src'));
 `));
   const phpFormatting = vscode.workspace.getConfiguration('phpCompanion.formatting', workspace.uri);
-  await phpFormatting.update('fixerExecutable', formatterExecutable, vscode.ConfigurationTarget.Workspace);
+  await phpFormatting.update('fixerExecutable', formatterExecutable ?? '', vscode.ConfigurationTarget.Workspace);
   await phpFormatting.update('fixerPhpExecutable', phpExecutable, vscode.ConfigurationTarget.Workspace);
   await phpFormatting.update('fixerConfig', fixerConfig.fsPath, vscode.ConfigurationTarget.Workspace);
   await phpFormatting.update('engine', 'fixer', vscode.ConfigurationTarget.Workspace);
@@ -844,7 +843,7 @@ return (new PhpCsFixer\\Config())->setRules(['@PSR12' => true])->setFinder(PhpCs
   await waitForAsync(async () => {
     formattingEdits = await vscode.commands.executeCommand<vscode.TextEdit[]>('vscode.executeFormatDocumentProvider', formatUri, { tabSize: 4, insertSpaces: true }) ?? [];
     return formattingEdits.length > 0;
-  }, 'PHP CS Fixer did not provide edits through the project PHP 8.5 wrapper');
+  }, 'PHP CS Fixer did not provide edits for the project PHP document');
   const formatEdit = new vscode.WorkspaceEdit(); formatEdit.set(formatUri, formattingEdits);
   assert.ok(await vscode.workspace.applyEdit(formatEdit), 'PHP CS Fixer edits could not be applied');
   assert.ok(normalizedNewlines(formatDocument.getText()).includes("class ProfileFormat\n{"), 'PHP CS Fixer did not apply PSR-12 class spacing');
