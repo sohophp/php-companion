@@ -823,6 +823,21 @@
           "scope": "resource",
           "description": "%config.formatting.continuationIndent%"
         },
+        "phpCompanion.testing.framework": {
+          "type": "string", "enum": ["auto", "phpunit", "pest"], "default": "auto",
+          "scope": "resource",
+          "description": "%config.testing.framework%"
+        },
+        "phpCompanion.testing.executable": {
+          "type": "string", "default": "",
+          "scope": "resource",
+          "description": "%config.testing.executable%"
+        },
+        "phpCompanion.testing.configuration": {
+          "type": "string", "default": "",
+          "scope": "resource",
+          "description": "%config.testing.configuration%"
+        },
         "phpCompanion.phpDoc.enterToGenerate": {
           "type": "boolean",
           "scope": "resource",
@@ -1063,6 +1078,7 @@
     "@php-companion/refactor": "workspace:*",
     "@php-companion/runtime-probe": "workspace:*",
     "jsonc-parser": "3.2.0",
+    "vscode-jsonrpc": "8.2.0",
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {

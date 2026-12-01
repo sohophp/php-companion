@@ -86,6 +86,9 @@ describe('F14 public manifest baseline', () => {
       'phpCompanion.formatting.fixerExclude': { type: 'array', items: { type: 'string' }, default: [], scope: 'resource' },
       'phpCompanion.formatting.fixerPathMode': { type: 'string', enum: ['intersection', 'override'], default: 'intersection', scope: 'resource' },
       'phpCompanion.formatting.fixerIgnorePhpVersion': { type: 'boolean', default: false, scope: 'resource' },
+      'phpCompanion.testing.framework': { type: 'string', enum: ['auto', 'phpunit', 'pest'], default: 'auto', scope: 'resource' },
+      'phpCompanion.testing.executable': { type: 'string', default: '', scope: 'resource' },
+      'phpCompanion.testing.configuration': { type: 'string', default: '', scope: 'resource' },
       'phpCompanion.phpDoc.enterToGenerate': { type: 'boolean', default: true, scope: 'resource' },
       'phpCompanion.formatting.alignArrayArrows': { type: 'boolean', default: false, scope: 'resource' },
       'phpCompanion.formatting.keepChainBreaks': { type: 'boolean', default: true, scope: 'resource' },
@@ -116,6 +119,9 @@ describe('F14 public manifest baseline', () => {
       'formatting.fixerExclude': 'Workspace-relative glob patterns excluded from PHP CS Fixer.',
       'formatting.fixerPathMode': 'How PHP CS Fixer combines the selected path with the project Finder rules.',
       'formatting.fixerIgnorePhpVersion': 'Allow PHP CS Fixer to start even if it reports an unsupported PHP runtime.',
+      'testing.framework': "Choose the PHP test framework for this project.",
+      'testing.executable': "Override the project test runner with a PHP entry script or PHAR.",
+      'testing.configuration': "Override the project's PHPUnit XML configuration file.",
       'phpDoc.enterToGenerate': 'Generate PHPDoc when Enter is pressed after /** above a PHP declaration.',
       'phpDoc.style': 'SoPHP PHPDoc generation style and templates.',
       'formatting.nativeStyle': 'Layout preset for the native PHP formatter.',
@@ -130,7 +136,7 @@ describe('F14 public manifest baseline', () => {
     const chinese = await readJson('package.nls.zh-cn.json');
     const properties = manifest.contributes?.configuration?.properties ?? {};
     expect(baseline.schema).toBe(1);
-    expect(Object.keys(properties)).toHaveLength(49);
+    expect(Object.keys(properties)).toHaveLength(52);
     expect(Object.keys(englishBaseline)).toHaveLength(32);
     for (const [name, schema] of Object.entries(properties)) {
       const suffix = name.replace(/^phpCompanion\./u, '');

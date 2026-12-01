@@ -11,7 +11,7 @@ const production = process.argv.includes('--production');
 const options = {
   entryPoints: {
     extension: 'src/extension/extension.ts',
-    sophp: 'src/formatting/formatCli.ts',
+    sophp: 'src/cli/main.ts',
     phpFixerCli: 'src/formatting/fixerCli.ts',
     phpFormatWorker: 'src/formatting/phpFormatWorker.ts',
     'language-server': 'packages/language-server/src/server.ts',

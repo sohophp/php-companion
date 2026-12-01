@@ -1,5 +1,6 @@
 import { registerPhpDoc } from '../phpdoc/provider.js';
 import { applyProjectFixer, previewProjectFixer, runProjectFixerFolder } from '../formatting/projectFixer.js';
+import { registerPhpTests } from '../testing/provider.js';
 import { registerPhpFormatting } from '../formatting/provider.js';
 import { PhpSyntaxParser, namespaceDeclarations } from '@php-companion/parser';
 import * as vscode from 'vscode';
@@ -243,6 +244,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   const versions = new VersionManager(status);
   registerPhpFormatting(context, versions, output);
+  registerPhpTests(context);
   const integrations = new IntegrationRegistry();
   const selfLanguageServer = languageServerActivationDecision().start;
   const diagnostics = new CurrentDocumentDiagnostics(versions, selfLanguageServer);

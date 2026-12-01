@@ -42,7 +42,7 @@ Type `/**` on a separate line above a declaration and press Enter, or run **SoPH
 
 SoPHP includes PHP document and selection formatting. Choose **Format Document With… → SoPHP** and enable `editor.formatOnSave` for PHP if desired. The built-in PhpStorm style reads project `.editorconfig` and `.idea/codeStyles/Project.xml` settings. It follows the project's PHP target and defaults to a line width of 120 (`phpCompanion.formatting.printWidth`). SoPHP Dev Pack selects SoPHP as the PHP formatter. Select `phpCompanion.formatting.engine: fixer` to use PHP CS Fixer rules in Format Document or Format on Save. SoPHP uses the project's existing `vendor/bin/php-cs-fixer` when available and ships a verified PHAR for offline use. **SoPHP: Preview Project PHP CS Fixer Changes** opens a diff without writing the file. The CLI entry `node <extension>/dist/phpFixerCli.js check` preserves PHP CS Fixer arguments and exit codes. See the project rules and runtime setup in [PHP formatting](docs/php-language-toolchain/php-formatting.md).
 
-Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run PHPUnit and Pest through the project CLI. Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
+Use `phpCompanion.diagnostics.disabledCodes` and `phpCompanion.diagnostics.severity` to tune individual diagnostics. Run the project’s PHPUnit or Pest tests from the VS Code Test Explorer or `sophp test`. Use `sophp diagnose --json` to inspect saved PHP files from scripts. [Testing and diagnostics](docs/php-language-toolchain/php-testing.md). Symfony and Twig features are provided by SoPHP Symfony and TwigPlus, respectively.
 
 For scripting or AI-assisted edits, run `node <SoPHP extension>/dist/sophp.js format --check --diff src/Foo.php` from the workspace folder, or use `--write` to apply changes. The command uses the same project settings and PHP formatting engine as the editor.
 
@@ -52,7 +52,7 @@ For the development plan and supported feature boundaries, see the [toolchain do
 
 SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 PhpStorm 式项目工作流。
 
-在 VS Code 中开发 PHP 项目时，推荐通过 SoPHP Dev Pack（SoPHP 开发套件）一起安装 SoPHP、SoPHP Symfony、TwigPlus、格式化器和调试工具。套件默认启用 SoPHP 语言服务器，PHPUnit/Pest 通过项目命令行运行。[在 VS Code Marketplace 获取 SoPHP Dev Pack](https://marketplace.visualstudio.com/items?itemName=sohophp.php-companion-open-source-pack)
+在 VS Code 中开发 PHP 项目时，推荐通过 SoPHP Dev Pack（SoPHP 开发套件）一起安装 SoPHP、SoPHP Symfony、TwigPlus、格式化器和调试工具。套件默认启用 SoPHP 语言服务器，PHPUnit/Pest 可从 VS Code「测试」面板或 `sophp test` 运行。[在 VS Code Marketplace 获取 SoPHP Dev Pack](https://marketplace.visualstudio.com/items?itemName=sohophp.php-companion-open-source-pack)
 
 在 PHP 声明上方单独输入 `/**` 后按 Enter，或执行 **SoPHP：生成 PHPDoc**。按 Tab 编辑说明及缺失的参数类型。在注释中输入 `@` 可选标签，输入 `@param 类型 $` 可补全尚未记录的参数。**按签名同步 PHPDoc** 会补齐缺失标签并保留原有说明和精细类型。项目可通过 `phpCompanion.phpDoc.style` 设置模板和对齐。若已启用 PHP DocBlocker，自动生成与标签候选交由该扩展提供，SoPHP 的显式命令仍可用。
 
@@ -205,7 +205,7 @@ SoPHP 默认接管类型声明和唯一解析类型使用点上的标准 Rename 
 - SoPHP 自研服务器：负责 PHP 补全、诊断、类型、符号导航和安全重构；当前由 SoPHP Dev Pack 默认启用。
 - PHP Debug：Xdebug 调试。
 - SoPHP 内置 PHP 文档及选区格式化；Dev Pack 默认使用 SoPHP 的 PhpStorm 排版样式。
-- 项目 PHPUnit/Pest CLI：默认测试执行；测试视图扩展按项目单独评估。
+- PHP 测试和命令行诊断由 SoPHP 提供，调用项目已安装的 PHPUnit/Pest。见 [PHP 测试与命令行诊断](docs/php-language-toolchain/php-testing.md)。
 - TwigPlus：Twig 编辑体验。
 - Red Hat YAML / XML：YAML Schema 与 XML/XSD/DTD 编辑能力。
 - SoPHP：Composer/PSR-4、文件生成、项目工作流和安全重构。

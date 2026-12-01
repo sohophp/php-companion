@@ -88,6 +88,8 @@ type ComposerSourceRoot = { root: string; directory: string };
 const detachedComposerSources = new Map<string, ComposerSourceRoot[]>();
 const detachedComposerChecks = new Map<string, Promise<void>>();
 let trustedWorkspace = false;
+let cliDiagnostics = false;
+let cliDiagnosticIndex: Promise<void> | undefined;
 let clientDiagnosticLanguage: DiagnosticLanguage = 'en';
 let workspaceFolderRoots: string[] = [];
 let workspaceFolderLocations: Array<{ uri: string; path: string; physicalPath?: string }> = [];
@@ -2493,8 +2495,9 @@ async function provenOnDemandExternalMissingArguments(workspace: SemanticWorkspa
     workspace.missingRequiredArguments(document.uri).filter((item) => item.callable.includes('::')));
 }
 
-async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0, onlyIfChanged = false): Promise<void> {
-  if (shuttingDown) return;
+async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0, onlyIfChanged = false,
+  collect?: (diagnostics: Diagnostic[]) => void): Promise<void> {
+  if (shuttingDown || (cliDiagnostics && !collect)) return;
   const diagnosticStarted = testMode ? performance.now() : 0;
   const version = document.version;
   if (coalesceMs > 0) {
@@ -3044,6 +3047,7 @@ async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0
   }
   if (documents.get(document.uri) === document && document.version === version) {
     const diagnostics = configuredDiagnostics(result.diagnostics);
+    if (collect) { collect(diagnostics); return; }
     const serialized = JSON.stringify(diagnostics);
     const previous = lastPublishedDiagnostics.get(document.uri);
     if (onlyIfChanged && previous?.document === document && previous.version === version && previous.serialized === serialized) return;
@@ -4764,7 +4768,9 @@ async function hydratePreparedReferenceReceivers(workspace: SemanticWorkspace, r
 
 connection.onInitialize(async (params: InitializeParams): Promise<InitializeResult> => {
   clientDiagnosticLanguage = diagnosticLanguage(params.locale);
-  const initialization = params.initializationOptions as { trustedWorkspace?: boolean; phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
+  const initialization = params.initializationOptions as { cliDiagnostics?: boolean; trustedWorkspace?: boolean; phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
+  cliDiagnostics = initialization?.cliDiagnostics === true;
+  cliDiagnosticIndex = undefined;
   trustedWorkspace = initialization?.trustedWorkspace === true;
   if (initialization?.indexingMode === 'off' || initialization?.indexingMode === 'onDemand' || initialization?.indexingMode === 'progressive' || initialization?.indexingMode === 'experimental') indexingMode = initialization.indexingMode;
   versionedDiagnostics = initialization?.versionedDiagnostics === true;
@@ -4839,7 +4845,24 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
   });
 });
 
+connection.onRequest('phpCompanion/diagnoseFile', async (params: { uri: string }, token: CancellationToken) => {
+  if (!cliDiagnostics) throw new ResponseError(LSPErrorCodes.RequestFailed, 'CLI diagnostics mode was not initialized.');
+  const document = documents.get(params?.uri);
+  if (!document || document.languageId !== 'php') throw new ResponseError(LSPErrorCodes.RequestFailed, 'Open a PHP document before diagnosing it.');
+  if (indexingMode !== 'off') {
+    cliDiagnosticIndex ??= startIndexWorkspace('cli-diagnostics');
+    if (!await waitForQueryDependency(cliDiagnosticIndex, token)) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Diagnostics cancelled.');
+  }
+  if (!await waitForOpenSourcePublications(token)) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Diagnostics cancelled.');
+  let diagnostics: Diagnostic[] | undefined;
+  await publishDocumentDiagnostics(document, 0, false, result => { diagnostics = result; });
+  if (diagnostics === undefined || token.isCancellationRequested) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Diagnostics cancelled.');
+  const root = rootForUri(document.uri);
+  return { phpVersion: phpVersionForUri(document.uri), indexComplete: !!root && completeRoots.has(root), diagnostics };
+});
+
 connection.onInitialized(() => {
+  if (cliDiagnostics) return;
   if (indexingMode === 'experimental' || indexingMode === 'progressive') void startIndexWorkspace().catch((error) => connection.console.error(outputMessage(clientDiagnosticLanguage, 'projectIndexFailed', error instanceof Error ? error.message : String(error))));
   if (indexingMode === 'onDemand') void (async (): Promise<void> => {
     // Prepare builtins ahead of the first editor query without starting a project scan.

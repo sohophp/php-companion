@@ -45,7 +45,7 @@
 | Git、终端与 Composer 命令 | VS Code 内建 Git/终端及项目 Composer CLI | 依赖安装和脚本继续由项目自身管理，SoPHP 读取 Composer 事实，不另造包管理器 |
 | PHP 格式化 | SoPHP | 内置 PhpStorm 排版样式可直接使用。已有 Fixer 配置的项目可选择规则引擎 |
 | PHPDoc 注释编辑 | SoPHP | 按原生签名生成注释、补全标签及缺失参数，并按需同步。可选安装 PHP DocBlocker 使用其模板 |
-| 调试、测试 | PHP Debug + 项目 PHPUnit/Pest CLI | 项目已配置相应 Xdebug、PHPUnit/Pest；执行 PHP 路径、工作目录及 Remote 映射须正确 |
+| 调试、测试 | PHP Debug 与 SoPHP | PHP Debug 对接 Xdebug，SoPHP 测试面板调用项目 PHPUnit/Pest，也可运行 `sophp test`。见 [测试与诊断命令](php-testing.md) |
 | 编辑约定、Apache 配置 | EditorConfig + Apache Conf Snippets | 保留现有 Pack 成员；Apache 配置语法由其依赖扩展提供 |
 
 `recca0120.vscode-phpunit` 不由当前源码 Pack 自动安装；已单独安装原版的工作区若遇到旧路径错误，可单独禁用它，其余 Pack 成员仍可用于 PHP 编辑。该测试扩展的[官方入门步骤](https://marketplace.visualstudio.com/items?itemName=recca0120.vscode-phpunit)以 `phpunit.xml` 或 `phpunit.xml.dist` 为入口；原版 3.9.40 在无配置和已配置项目的完整组合文件事件中均出现过[旧路径读取异常](reports/open-source-pack-phpunit-isolation-2026-09-25.md)。

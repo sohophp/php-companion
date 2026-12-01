@@ -1,10 +1,9 @@
-#!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createTwoFilesPatch } from 'diff';
-import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
+import { readCliSettings } from '../cli/settings.js';
 import { findComposerRoot, loadComposerProject } from '../composer/project.js';
 import { resolvePhpVersion } from '../php-version/resolver.js';
 import { SUPPORTED_PHP_VERSIONS, type PhpVersion, type PhpVersionSetting } from '../php-version/types.js';
@@ -24,30 +23,6 @@ Format UTF-8 PHP files with SoPHP's configured engine. Run from the VS Code work
   --help           Show this help.
 Exit codes: 0 success, 1 formatting needed, 2 invalid input or formatting error.`;
 
-type Settings = Record<string, unknown>;
-
-function object(value: unknown): value is Settings {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-async function settingsFile(file: string, optional = false): Promise<Settings> {
-  const source = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (!optional || error.code !== 'ENOENT') throw error;
-    return '{}';
-  });
-  const errors: ParseError[] = [];
-  const result: unknown = parse(source.replace(/^\uFEFF/u, ''), errors, { allowTrailingComma: true });
-  if (errors[0]) throw new Error(`${file}: ${printParseErrorCode(errors[0].error)} at offset ${errors[0].offset}`);
-  if (!object(result)) throw new Error(`${file}: expected an object`);
-  return result;
-}
-
-function phpOverrides(settings: Settings): Settings {
-  const scopes = Object.entries(settings).filter(([key, value]) =>
-    key.startsWith('[') && key.endsWith(']') && key.includes('[php]') && object(value));
-  return Object.assign({}, ...scopes.map(([, value]) => value), settings['[php]']);
-}
-
 async function writeFormatted(file: string, original: Buffer, formatted: string): Promise<void> {
   const temporary = join(dirname(file), '.sophp-format-' + randomUUID());
   const { mode } = await stat(file);
@@ -60,13 +35,12 @@ async function writeFormatted(file: string, original: Buffer, formatted: string)
   }
 }
 
-async function main(args: string[]): Promise<number> {
+export async function formatCli(args: string[]): Promise<number> {
   if (!args.length || args[0] === '--help' || args[0] === 'help') {
     console.log(help);
     return 0;
   }
-  if (args[0] !== 'format') throw new Error('Expected the format subcommand. Run sophp --help.');
-  const { values, positionals } = parseArgs({ args: args.slice(1), allowPositionals: true, options: {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     check: { type: 'boolean' }, write: { type: 'boolean' }, diff: { type: 'boolean' },
     workspace: { type: 'string' }, settings: { type: 'string' }, help: { type: 'boolean' },
   } });
@@ -74,9 +48,7 @@ async function main(args: string[]): Promise<number> {
   if (!positionals.length || (values.check && values.write)) throw new Error('Pass files and at most one of --check and --write.');
 
   const root = await realpath(resolve(values.workspace ?? '.'));
-  const user = values.settings ? await settingsFile(resolve(values.settings)) : {};
-  const workspace = await settingsFile(join(root, '.vscode', 'settings.json'), true);
-  const effective = { ...user, ...workspace, ...phpOverrides(user), ...phpOverrides(workspace) };
+  const effective = await readCliSettings(root, values.settings);
   const setting = <T>(key: string): T | undefined => effective[key] as T | undefined;
   const formatting = <T>(key: string): T | undefined => setting('phpCompanion.formatting.' + key);
   const language = <T>(key: string): T | undefined => setting('phpCompanion.' + key);
@@ -144,8 +116,3 @@ async function main(args: string[]): Promise<number> {
   }
   return changes.length && !values.write ? 1 : 0;
 }
-
-void main(process.argv.slice(2)).then(code => { process.exitCode = code; }, (error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 2;
-});
