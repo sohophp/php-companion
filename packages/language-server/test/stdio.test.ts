@@ -15524,7 +15524,7 @@ namespace Second {
   });
 
   it.each(['experimental', 'progressive', 'onDemand'])('navigates from source mapped outside its Composer directory in %s mode', async (indexingMode) => {
-    const root = await mkdtemp(join(tmpdir(), 'sophp-detached-composer-'));
+    const root = await mkdtemp(join(realpathSync.native(tmpdir()), 'sophp-detached-composer-'));
     const runtime = join(root, 'runtime');
     const sourceDirectory = join(root, 'src');
     const vendor = join(runtime, 'vendor', 'example', 'framework');
