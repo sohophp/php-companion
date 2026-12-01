@@ -10314,7 +10314,8 @@ export class SemanticWorkspace {
     // unresolved. Falling through would reinterpret the member token as a
     // namespace-relative type name (for example, ->Output as class Output).
     if (file.memberAccesses.some((access) => offset >= access.start && offset <= access.end)) return [];
-    const fqcn = this.resolveSourceType(file, word.text, this.namespaceAt(file, offset),
+    const imported = file.imports.find(item => item.kind === 'class' && offset >= item.pathStart && offset <= item.pathEnd);
+    const fqcn = imported?.fqcn ?? this.resolveSourceType(file, word.text, this.namespaceAt(file, offset),
       this.containingCallable(file, offset)?.containerFqcn, offset);
     return [...this.files.values()].flatMap((candidate) => candidate.declarations.filter((item) => item.fqcn.toLowerCase() === fqcn?.toLowerCase()).map((item) => ({ uri: candidate.uri, start: item.start, end: item.end })));
   }
@@ -12915,6 +12916,11 @@ export class SemanticWorkspace {
     const parameterDeclaration = syntaxTree && deepestLocalSyntax(syntaxTree.rootNode,
       openingOffset, openingOffset, (node) => node.type === 'formal_parameters' && node.startIndex === openingOffset);
     const prefix = before.slice(0, before.length - functionCall[0].length);
+    if ((enclosing?.argumentsStart === openingOffset && (enclosing.kind === 'method' || enclosing.kind === 'static-method'))
+      || /(?:->|::)\s*$/u.test(prefix)) {
+      // An unresolved member cannot borrow the signature of a same-named free function.
+      return [];
+    }
     if (parameterDeclaration || /\bfunction\s+&?\s*$/iu.test(prefix)) return [];
     const functionFqcn = this.resolveFunction(file, functionCall[1]!, namespace, openingOffset);
     const members = this.filesForReferenceKeys(`declaration:function:${functionFqcn.toLowerCase()}`).flatMap((candidate) =>
@@ -14690,8 +14696,15 @@ export class SemanticWorkspace {
     const mutation = new RegExp(`(?:${variable}\\s*(?:=(?!=|>)|\\+=|-=|\\*=|/=|\\.=|%=|&=|\\|=|\\^=|<<=|>>=|\\?\\?=|\\+\\+|--)|(?:\\+\\+|--)\\s*${variable}|unset\\s*\\(\\s*${variable}\\s*\\)|foreach\\s*\\([^)]*\\bas\\s+&\\s*${variable})`, 'giu');
     const reference = new RegExp(`(?:=&\\s*${variable}|&\\s*${variable}\\s*=)`, 'gu');
     if (inspectionRanges.some(range => [mutation, reference].some(pattern =>
-      [...file.source.slice(range.start, range.end).matchAll(pattern)].some(match =>
-        this.containingScope(file, range.start + match.index)?.id === scope.id)))) return false;
+      [...file.source.slice(range.start, range.end).matchAll(pattern)].some(match => {
+        const writeStart = range.start + match.index;
+        if (this.containingScope(file, writeStart)?.id !== scope.id) return false;
+        // A plain assignment commits after its RHS has been evaluated.
+        if (pattern === mutation && match[0].slice(narrowing.variable.length).trim() === '='
+          && file.assignments.some(assignment => assignment.scopeId === scope.id && assignment.variable === narrowing.variable
+            && assignment.start === writeStart && offset < assignment.end)) return false;
+        return true;
+      })))) return false;
     return !inspectionRanges.some((range) => this.priorReferenceMutations(file, scope, narrowing.variable, range.end, range.start).length
       || this.unknownCallMayMutateVariable(file, scope, narrowing.variable, range.start, range.end));
   }
@@ -18300,6 +18313,16 @@ export class SemanticWorkspace {
     const declarations = this.callableDeclarationsForSignature(signature);
     if (declarations.length !== 1) return undefined;
     const declarationFile = declarations[0]!.file;
+    if (signature.uri.startsWith('php-companion-builtin:') && signature.fqcn.toLowerCase() === 'json_encode'
+      && !call.arguments.some(argument => argument.unpacked)) {
+      const flags = call.arguments.find(argument => argument.name === 'flags' || argument.name === 'options')
+        ?? (call.arguments[1]?.name ? undefined : call.arguments[1]);
+      if (flags) {
+        const value = file.source.slice(flags.nameEnd ?? flags.start, flags.end).replace(/^\s*:\s*/u, '').trim();
+        const constant = this.constantDeclarationForExpression(file, value, flags.start);
+        if (constant?.constant.fqcn === 'JSON_THROW_ON_ERROR' && constant.file.uri.startsWith('php-companion-builtin:')) return primitive('string');
+      }
+    }
     const zipped = this.builtinArrayMapNullZipResultType(file, call, signature, declarationFile);
     if (zipped) return zipped;
     const resolvedCallback = signature.uri.startsWith('php-companion-builtin:') && signature.fqcn.toLowerCase() === 'array_map'

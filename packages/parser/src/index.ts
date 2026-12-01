@@ -1947,7 +1947,7 @@ export class PhpSyntaxParser {
           else if (!terminates || hasAlternative) narrowings.push({ kind: 'not-instanceof', ...instanceSubject, typeName: right.text, scopeId: scope.id, start: body.startIndex, end: body.endIndex });
           const alternative = node.childForFieldName('alternative'); const alternativeBody = alternative?.childForFieldName('body');
           if (alternative?.type === 'else_clause' && alternativeBody) narrowings.push({ kind: negated ? 'instanceof' : 'not-instanceof', ...instanceSubject, typeName: right.text, scopeId: scope.id, start: alternativeBody.startIndex, end: alternativeBody.endIndex });
-          else if (simpleContinuationRange) narrowings.push({ kind: 'instanceof', ...instanceSubject, typeName: right.text, scopeId: scope.id, ...simpleContinuationRange });
+          else if (simpleContinuationRange && !containsGoto(body)) narrowings.push({ kind: negated ? 'instanceof' : 'not-instanceof', ...instanceSubject, typeName: right.text, scopeId: scope.id, ...simpleContinuationRange });
         }
       }
     };
