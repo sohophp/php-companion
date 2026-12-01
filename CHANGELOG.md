@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 - 2026-12-01
+
+- Resolve definitions across detached Composer autoload directories and navigate class imports to their declarations.
+- Correct argument diagnostics for same-named methods and functions, throwing JSON encoding, and types narrowed by guards.
+
 ## 0.5.0 - 2026-12-01
 
 - Format PHP with the built-in PhpStorm-style formatter or bundled PHP CS Fixer.
