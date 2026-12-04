@@ -9155,6 +9155,56 @@ export class SemanticWorkspace {
     }
   }
 
+  resolvedFunctionCalls(uri: string): { start: number; end: number; resolution?: { name: string; builtin: boolean } }[] {
+    const file = this.files.get(uri); if (!file) return [];
+    return file.calls.filter(call => call.kind === 'function').map(call => {
+      const signature = this.completedCallSignature(file, call);
+      const resolution = signature && this.hasUniqueCallableDeclaration(signature)
+        ? { name: signature.fqcn, builtin: signature.uri.startsWith('php-companion-builtin:') } : undefined;
+      return { start: call.nameStart, end: call.nameEnd, resolution };
+    });
+  }
+
+  diagnosticExpressionCall(uri: string, start: number, end: number): (SemanticLocation & { name: string; declaration: SemanticLocation }) | undefined {
+    const file = this.files.get(uri); if (!file) return undefined;
+    const expression = file.source.slice(start, end);
+    const trimmedStart = start + expression.length - expression.trimStart().length;
+    const trimmedEnd = start + expression.trimEnd().length;
+    const call = file.calls.find(item => item.start === trimmedStart && item.end === trimmedEnd && !item.firstClassCallable && !item.partialApplication);
+    const signature = call && this.completedCallSignature(file, call);
+    if (!call || !signature || !this.hasUniqueCallableDeclaration(signature)) return undefined;
+    return {
+      uri, start: call.nameStart, end: call.nameEnd, name: signature.fqcn,
+      declaration: { uri: signature.uri, start: signature.start, end: signature.end },
+    };
+  }
+
+  diagnosticTypeDeclaration(mismatch: IncompatibleArgument | IncompatibleReturn | IncompatibleAssignment): SemanticLocation | undefined {
+    const { uri, start, end } = mismatch;
+    const file = this.files.get(uri); if (!file) return undefined;
+    if ('parameter' in mismatch) {
+      for (const call of file.calls) {
+        if (!call.arguments.some(argument => {
+          const separator = argument.nameEnd === undefined ? -1 : file.source.indexOf(':', argument.nameEnd);
+          const valueStart = separator >= 0 && separator < argument.end ? separator + 1 : argument.start;
+          return valueStart === start && argument.end === end;
+        })) continue;
+        const signature = this.completedCallSignature(file, call);
+        if (signature?.fqcn === mismatch.callable) return { uri: signature.uri, start: signature.start, end: signature.end };
+      }
+      return undefined;
+    }
+    if ('variable' in mismatch) {
+      const name = mismatch.variable.split('->')[1];
+      const property = file.memberAccesses.find(item => item.kind === 'property' && item.name === name && item.end <= start
+        && /^\s*=\s*$/u.test(file.source.slice(item.end, start)));
+      const member = property && this.memberAt(uri, property.start + Math.min(1, property.end - property.start));
+      return member?.kind === 'property' ? { uri: member.uri, start: member.start, end: member.end } : undefined;
+    }
+    const callable = file.callables.find(item => item.fqcn === mismatch.callable);
+    return callable && { uri, start: callable.start, end: callable.end };
+  }
+
   variableValueAt(uri: string, offset: number): { variable: string; type: string; start: number; end: number } | undefined {
     const file = this.files.get(uri); if (!file) return undefined;
     const reference = file.variableReferences.find((item) => item.start <= offset && offset < item.end);

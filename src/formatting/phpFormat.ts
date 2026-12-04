@@ -138,11 +138,14 @@ function typingRange(tokens: PhpToken[], source: string, trigger: NonNullable<Fo
   return undefined;
 }
 
-export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
+export async function formatPhp(request: FormatRequest, onSkipped?: (reason: string) => void): Promise<GapEdit[]> {
   const { source } = request;
   const original = phpTokens(source, request.phpVersion);
   if (!original?.some(t => t.kind === 'T_OPEN_TAG' || t.kind === 'T_OPEN_TAG_WITH_ECHO')
-    || original.some(t => t.kind === 'T_HALT_COMPILER')) return [];
+    || original.some(t => t.kind === 'T_HALT_COMPILER')) {
+    onSkipped?.('The native formatter cannot inspect this PHP source.');
+    return [];
+  }
   if (request.onType) {
     const range = typingRange(original, source, request.onType);
     if (!range) return [];
@@ -156,7 +159,10 @@ export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
     phpVersion: request.phpVersion === '8.6' ? '8.5' : request.phpVersion, trailingCommaPHP: false,
   });
   const layout = phpTokens(formatted, request.phpVersion);
-  if (!layout) return [];
+  if (!layout) {
+    onSkipped?.('The native formatter could not tokenize its layout.');
+    return [];
+  }
   // Use the printer only for layout. Keep original quotes, commas, parentheses,
   // comments, HTML, and literal contents even when its style would rewrite them.
   const chunks = diffArrays(original, layout, {
@@ -164,7 +170,10 @@ export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
       || (phpstorm && a.kind === 'T_DOC_COMMENT' && comparableDoc(a.text) === comparableDoc(b.text))),
     maxEditLength: 1024,
   });
-  if (!chunks) return [];
+  if (!chunks) {
+    onSkipped?.('The native formatter could not establish a bounded token comparison.');
+    return [];
+  }
   let i = 0;
   let j = 0;
   const gaps = new Map<number, string>();
@@ -200,6 +209,8 @@ export async function formatPhp(request: FormatRequest): Promise<GapEdit[]> {
     cursor = edit.end;
   }
   const checked = phpTokens(parts.join('') + source.slice(cursor), request.phpVersion);
-  return checked?.length === original.length && checked.every((t, index) =>
-    t.kind === original[index]!.kind && t.text === (replacements.get(index) ?? original[index]!.text)) ? edits : [];
+  if (checked?.length === original.length && checked.every((t, index) =>
+    t.kind === original[index]!.kind && t.text === (replacements.get(index) ?? original[index]!.text))) return edits;
+  onSkipped?.('The proposed PHP layout did not preserve the source tokens.');
+  return [];
 }

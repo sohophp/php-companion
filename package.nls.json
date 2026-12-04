@@ -1,4 +1,7 @@
 {
+  "command.verifyChanges": "Verify PHP changes",
+  "command.compareCompatibility": "Compare PHP version compatibility",
+  "command.previewComposerChanges": "Preview Composer dependency changes",
   "command.previewCoreImpact": "Preview Shared Core Upgrade Impact",
   "command.showEnvironment": "Show PHP Resolution Environment",
   "command.switchTest": "Switch between PHP Source and Test",

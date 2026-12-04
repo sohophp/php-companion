@@ -1,3 +1,4 @@
+import type { TypeDiagnostic, TypeDiagnosticExplanation } from '../editor/explainDiagnostic.js';
 import { previewCoreImpact } from '../editor/coreImpactPreview.js';
 import { showEnvironment, switchTest } from '../editor/projectNavigation.js';
 import { registerPhpDoc } from '../phpdoc/provider.js';
@@ -772,6 +773,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
       return buildMoveEdits(manager.index, [{ oldUri, newUri }], (uri) => versions.stateForUri(uri)?.composer?.psr4 ?? []);
     });
   }
+  let projectReportOutput: vscode.OutputChannel | undefined;
+  const invokeProjectReport = async (kind: 'verifyChanges' | 'compareCompatibility' | 'previewComposerChanges'): Promise<void> => {
+    const workflows = await import('../editor/projectChecks.js');
+    if (!projectReportOutput) {
+      projectReportOutput = vscode.window.createOutputChannel(t('projectReportOutput'));
+      context.subscriptions.push(projectReportOutput);
+    }
+    await workflows[kind](context, projectReportOutput);
+  };
+  register('phpCompanion.verifyChanges', () => invokeProjectReport('verifyChanges'));
+  register('phpCompanion.compareCompatibility', () => invokeProjectReport('compareCompatibility'));
+  register('phpCompanion.previewComposerChanges', () => invokeProjectReport('previewComposerChanges'));
+  register('phpCompanion.explainTypeDiagnostic', async (uri: string, version: number, diagnostic: TypeDiagnostic) => {
+    const client = await languageServer;
+    const evidence = await client?.sendRequest<TypeDiagnosticExplanation | undefined>('phpCompanion/explainTypeDiagnostic', {
+      uri, version, ...diagnostic,
+    });
+    const { explainDiagnostic } = await import('../editor/explainDiagnostic.js');
+    await explainDiagnostic(builtinDocumentation, uri, version, diagnostic, evidence);
+  });
   register('phpCompanion.showEnvironment', () => showEnvironment(versions, moveParser));
   register('phpCompanion.previewCoreImpact', () => previewCoreImpact(context));
   register('phpCompanion.switchTest', () => switchTest(versions));

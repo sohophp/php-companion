@@ -1,4 +1,7 @@
 {
+  "command.verifyChanges": "验证本次 PHP 改动",
+  "command.compareCompatibility": "对比 PHP 版本兼容性",
+  "command.previewComposerChanges": "预览 Composer 依赖变更",
   "command.previewCoreImpact": "预览共享核心升级对本站的影响",
   "command.showEnvironment": "查看当前 PHP 文件的解析环境",
   "command.switchTest": "源码与测试一键切换",

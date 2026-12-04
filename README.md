@@ -26,6 +26,10 @@ The server reads Composer metadata statically. Analysis follows the configured P
 
 Run `sophp diagnose --changed` for working-tree changes or `sophp diagnose --staged` for changed PHP blobs in the index. Both accept `--json`. **Preview Shared Core Upgrade Impact** or `sophp core-impact --old DIR --new DIR --site DIR --json` compares public methods and locates statically resolved site calls affected by removals, parameter renames and new required parameters.
 
+Use **Verify PHP Changes** or `sophp check --changed` to check formatting, syntax, and diagnostics together. Use `--staged` to check exactly the selected PHP blobs from the Git index, or add `--test` to `--changed` to run the affected projects’ installed tests. From Quick Fix on an argument, return, or property type mismatch, choose **Explain This Diagnostic** to inspect the types, jump to available declarations, or copy the explanation as Markdown.
+
+**Compare PHP Version Compatibility** checks the current buffer or Git changes against two explicit PHP versions. **Preview Composer Dependency Changes** compares the lock file and matching manifest from HEAD and the working tree or index. Both are also available through `sophp compatibility` and `sophp composer-changes`. [Project checks and reports](docs/php-language-toolchain/php-testing.md#project-checks-and-reports)
+
 ### Configure a project
 
 Select PHP with `SoPHP: Select PHP Version` or set the target and executable in workspace settings. Use the path seen by the extension host in WSL, SSH, or a container.
@@ -61,6 +65,10 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 **查看当前 PHP 文件的解析环境**显示目标 PHP 版本及来源、语法检查器、Composer 根目录和光标处 F12 的定义路径及匹配的自动加载映射。**源码与测试一键切换**（`Ctrl+Alt+T`，macOS 为 `Cmd+Alt+T`）读取 Composer 开发映射和 PHPUnit 测试目录。PHP 8.1 及以上项目可在枚举 `match` 上按 `Ctrl+.` 补齐分支，首个 `null` 会被选中，直接输入即可替换。
 
 `sophp diagnose --changed` 检查工作树中有改动及未跟踪的 PHP 文件，`--staged` 检查暂存区中的改动文件内容，两者均支持 `--json`。项目配置和外部依赖沿用工作区。**预览共享核心升级对本站的影响**可依次选择旧核心、新核心和子站目录，也可运行 `sophp core-impact --old DIR --new DIR --site DIR --json`。报告列出公开方法变更、可定位的调用文件和行号、未解析调用数及跳过的文件；扫描跳过符号链接和 `vendor`、`node_modules`、`.git` 目录。
+
+**验证本次 PHP 改动**或 `sophp check --changed` 一次检查格式、语法和语义诊断，`--staged` 使用 Git 暂存区里的 PHP 文件内容。给 `--changed` 加上 `--test` 可运行受影响项目已安装的测试。在参数、返回值或属性类型不匹配的诊断上按 `Ctrl+.`，选择**解释这条诊断**，可以查看期望与推断类型、跳转到可定位的声明，也可复制 Markdown。
+
+**对比 PHP 版本兼容性**可比较当前编辑内容或 Git 改动在两个指定 PHP 版本下的结果。**预览 Composer 依赖变更**使用 HEAD 和工作区或暂存区的对应锁文件与清单。命令行入口为 `sophp compatibility` 和 `sophp composer-changes`。[项目检查和报告](docs/php-language-toolchain/php-testing.md#project-checks-and-reports)
 
 在 PHP 声明上方单独输入 `/**` 后按 Enter，或执行 **SoPHP：生成 PHPDoc**。按 Tab 编辑说明及缺失的参数类型。在注释中输入 `@` 可选标签，输入 `@param 类型 $` 可补全尚未记录的参数。**按签名同步 PHPDoc** 会补齐缺失标签并保留原有说明和精细类型。项目可通过 `phpCompanion.phpDoc.style` 设置模板和对齐。若已启用 PHP DocBlocker，自动生成与标签候选交由该扩展提供，SoPHP 的显式命令仍可用。
 

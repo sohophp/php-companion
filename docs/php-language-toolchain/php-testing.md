@@ -34,3 +34,24 @@ sophp diagnose --json src/Checkout.php
 `diagnose` 通过打包的 SoPHP 语言服务器分析已保存的 PHP 文件，沿用项目 PHP 版本、诊断开关和严重等级。JSON 包含诊断代码、严重等级与从 0 开始的行列号。默认在索引预算内分析项目，`indexComplete` 表示该文件所属项目的索引是否完整。仅需单文件和内建定义时可用 `--no-index`。另外指定 `--phpstan` 可显式调用项目已安装的 PHPStan，结果以 `PHPStan` 为来源保留在同一份报告里。两种来源可以产生各自的诊断。
 
 `diagnose` 的退出码 `0` 表示没有错误或警告，`1` 表示发现诊断，`2` 表示执行失败。两个命令均支持 `--workspace` 指定工作区和 `--settings` 传入同一个 VS Code Profile 的用户设置文件。
+
+
+## Project checks and reports
+
+```sh
+sophp check --changed
+sophp check --staged --json
+sophp check --changed --test
+sophp compatibility --from 8.5 --to 7.2 --changed
+sophp compatibility --from 7.2 --to 8.5 src/Service.php --json
+sophp composer-changes --staged
+sophp composer-changes --old-lock /old/composer.lock --new-lock /new/composer.lock --json
+```
+
+- **Verify PHP Changes** checks the configured formatter, SoPHP’s PHP syntax analysis, and semantic diagnostics. Each file reports passed, failed, skipped or execution error per step. A formatting difference or a diagnostic of severity warning or higher makes the check fail. Use `--test` with `--changed` to opt in to the affected projects’ installed PHPUnit/Pest suites.
+- `--staged` supplies the same index blobs to formatting, syntax and semantic checks, including files deleted from disk after staging. Workspace settings, Composer metadata and dependency files outside the selected set are read from disk. The PHP CS Fixer intersection mode needs an existing file to verify scope against the project configuration. The report marks formatting as skipped when it cannot establish that the snapshot was checked.
+- **Compare PHP Version Compatibility** compares the same source at the baseline and target versions using versioned syntax and built-in definitions. The editor also accepts the unsaved current buffer. Findings include unsupported syntax, newly unresolved built-in calls with complete indexes, and changed parameter diagnostics. Index limits appear in the report. Exit 1 indicates new findings.
+- **Preview Composer Dependency Changes** reads the matching `composer.lock` and `composer.json` from HEAD and either the working tree (`--changed`) or the Git index (`--staged`). It lists version and source reference changes, production/development groups, direct dependencies, and PHP/extension requirements. When comparing two explicit lock files, each side uses its sibling `composer.json` if available. Branch aliases and version formats without a known numeric ordering are reported as changed. The command only reads Composer metadata.
+- **Explain This Diagnostic** is available under Quick Fix for SoPHP’s argument, return and property type mismatches. The explanation shows the expected and inferred types and links to the expected contract and a directly resolved source call when available. Copy as Markdown to include the diagnostic code, location and evidence.
+
+三个项目级命令都可在 VS Code 命令面板中运行。命令行支持 `--json`。语法或格式检查无法执行时，报告会给出原因。暂存区模式使用同一份 PHP 暂存内容进行检查，项目配置与外部依赖仍来自工作区。需要执行项目测试时，显式使用 `--changed --test`。

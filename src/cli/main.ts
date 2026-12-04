@@ -12,12 +12,15 @@ async function main([command, ...args]: string[]): Promise<number> {
     case 'format': return (await import('../formatting/formatCli.js')).formatCli(args);
     case 'test': return (await import('./test.js')).testCli(args);
     case 'core-impact': return (await import('./coreImpact.js')).coreImpactCli(args);
+    case 'check': return (await import('./check.js')).checkCli(args);
+    case 'compatibility': return (await import('./compatibility.js')).compatibilityCli(args);
+    case 'composer-changes': return (await import('./composerChanges.js')).composerChangesCli(args);
     case 'diagnose': return (await import('./diagnose.js')).diagnoseCli(args);
     case 'install-launcher': return (await import('./installLauncher.js')).installLauncherCli(args);
     case undefined:
     case '--help':
     case 'help':
-      console.log('Usage: sophp <format|test|diagnose|core-impact|install-launcher> [options]\nUse sophp <command> --help for command options.');
+      console.log('Usage: sophp <format|test|diagnose|check|compatibility|composer-changes|core-impact|install-launcher> [options]\nUse sophp <command> --help for command options.');
       return 0;
     default: throw new Error(`Unknown command: ${command}. Run sophp --help.`);
   }

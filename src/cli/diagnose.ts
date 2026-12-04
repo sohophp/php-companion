@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { CancellationTokenSource, createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
@@ -8,25 +8,34 @@ import { probePhpRuntime } from '@php-companion/runtime-probe';
 import { findComposerRoot, loadComposerProject } from '../composer/project.js';
 import { phpRuntimePayload } from '../extension/phpRuntimePayload.js';
 import { resolvePhpVersion } from '../php-version/resolver.js';
-import { SUPPORTED_PHP_VERSIONS, type PhpVersionSetting } from '../php-version/types.js';
+import { SUPPORTED_PHP_VERSIONS, type PhpVersion, type PhpVersionSetting } from '../php-version/types.js';
 import { type TestProject, testPhpExecutable } from '../testing/projectTests.js';
+import { readPhpInputs, type PhpInput } from './phpInputs.js';
 import { gitInputs } from './gitInputs.js';
 import { readCliSettings } from './settings.js';
 
-interface Diagnostic {
+export interface Diagnostic {
   severity?: number;
   code?: string | number;
   source?: string;
   message: string;
+  data?: { versionSyntax?: boolean };
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
 }
 
-interface FileReport {
+export interface ResolvedCall {
+  start: number;
+  end: number;
+  resolution?: { name: string; builtin: boolean };
+}
+
+export interface FileReport {
   uri: string;
   file: string;
   phpVersion: string;
   indexComplete: boolean;
   diagnostics: Diagnostic[];
+  calls?: ResolvedCall[];
 }
 
 const exec = promisify(execFile);
@@ -88,27 +97,35 @@ export async function diagnoseCli(args: string[]): Promise<number> {
   const root = await realpath(resolve(values.workspace ?? '.'));
   const inputs = values.staged || values.changed ? await gitInputs(root, !!values.staged)
     : new Map(positionals.map(path => [path, undefined]));
-  if (!inputs.size) {
-    if (values.json) console.log(JSON.stringify({ files: [], phpstanErrors: [] }));
-    return 0;
+  const documents = await readPhpInputs(root, inputs);
+  const settings = documents.length ? await readCliSettings(root, values.settings) : {};
+  const { files, phpstanErrors } = await diagnoseInputs(root, documents, settings, {
+    noIndex: values['no-index'], phpstan: values.phpstan,
+  });
+  if (values.json) console.log(JSON.stringify({ files, phpstanErrors }));
+  else {
+    for (const item of files) for (const diagnostic of item.diagnostics) {
+      const position = diagnostic.range.start;
+      console.log(`${item.file}:${position.line + 1}:${position.character + 1} ${severityLabels[diagnostic.severity ?? 1]} ${diagnostic.code ?? ''} ${diagnostic.message}`);
+    }
+    for (const error of phpstanErrors) console.error(error);
   }
-  const settings = await readCliSettings(root, values.settings);
+  return files.some(item => item.diagnostics.some(diagnostic => (diagnostic.severity ?? 1) <= 2)) || phpstanErrors.length ? 1 : 0;
+}
+
+export async function diagnoseInputs(root: string, documents: readonly PhpInput[], settings: Record<string, unknown>,
+  options: { noIndex?: boolean; phpstan?: boolean; target?: PhpVersion; compareCalls?: boolean; includeSyntax?: boolean; signal?: AbortSignal } = {},
+): Promise<{ files: FileReport[]; phpstanErrors: string[] }> {
+  options.signal?.throwIfAborted();
+  if (!documents.length) return { files: [], phpstanErrors: [] };
   const setting = <T>(key: string): T | undefined => settings['phpCompanion.' + key] as T | undefined;
-  const version = setting<PhpVersionSetting>('phpVersion') ?? 'auto';
+  const version = options.target ?? setting<PhpVersionSetting>('phpVersion') ?? 'auto';
   if (version !== 'auto' && !SUPPORTED_PHP_VERSIONS.includes(version)) throw new Error('Invalid phpCompanion.phpVersion.');
   const configuredExecutable = setting<string>('phpExecutablePath');
-  const documents = [];
   const roots = new Set([root]);
-  for (const [input, blob] of inputs) {
-    const file = blob !== undefined ? input : await realpath(resolve(input));
-    const path = relative(root, file);
-    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep) || (blob === undefined && !(await stat(file)).isFile())) {
-      throw new Error(`Expected a PHP file inside the workspace: ${input}`);
-    }
+  for (const { file } of documents) {
     const composer = await findComposerRoot(file, root);
     if (composer) roots.add(composer);
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(blob ?? await readFile(file));
-    documents.push({ file, text });
   }
   const projects = await Promise.all([...roots].map(async directory => {
     const uri = pathToFileURL(directory).href;
@@ -118,12 +135,13 @@ export async function diagnoseCli(args: string[]): Promise<number> {
     const compact = target.replace('.', '');
     const commands = configuredExecutable ? [configuredExecutable] : resolution.executable ? [resolution.executable.path]
       : ['php', 'php' + compact, 'php' + target];
-    const runtimes = await Promise.all(commands.map(command => probePhpRuntime(command)));
-    const runtime = runtimes.find(item => item?.minor === target);
+    const runtimes = options.compareCalls ? [] : await Promise.all(commands.map(command => probePhpRuntime(command)));
+    const runtime = options.compareCalls ? undefined : runtimes.find(item => item?.minor === target);
     return { uri, version: target, disabledExtensions: setting<string[]>('disabledExtensions') ?? [],
       runtime: runtime && phpRuntimePayload(runtime) };
   }));
 
+  options.signal?.throwIfAborted();
   const server = spawn(process.execPath, [join(__dirname, 'language-server.js'), '--stdio',
     '--parser-core-wasm', join(__dirname, 'web-tree-sitter.wasm'), '--php-wasm', join(__dirname, 'tree-sitter-php.wasm')],
     { stdio: ['pipe', 'pipe', 'pipe'], env: process.env, windowsHide: true });
@@ -139,6 +157,7 @@ export async function diagnoseCli(args: string[]): Promise<number> {
   connection.onClose(() => { connection.dispose(); });
   connection.listen();
   const timer = setTimeout(cancel, 120_000);
+  options.signal?.addEventListener('abort', cancel, { once: true });
   process.once('SIGINT', cancel);
   process.once('SIGTERM', cancel);
   try {
@@ -147,12 +166,16 @@ export async function diagnoseCli(args: string[]): Promise<number> {
       processId: process.pid, rootUri, capabilities: {}, workspaceFolders: [{ uri: rootUri, name: root }],
       initializationOptions: {
         cliDiagnostics: true, phpVersion: projects[0]!.version, phpVersions: projects.map(project => ({ uri: project.uri, version: project.version })),
-        phpExtensionAvailability: projects, indexingMode: values['no-index'] ? 'off' : setting('indexing.mode') ?? 'experimental',
+        phpExtensionAvailability: projects, indexingMode: options.compareCalls ? 'experimental' : options.noIndex ? 'off' : setting('indexing.mode') ?? 'experimental',
         indexLimits: { maxFiles: setting('indexing.maxFiles') ?? 10_000,
           maxFileSizeBytes: (setting<number>('indexing.maxFileSizeKb') ?? 512) * 1024,
           maxTotalBytes: (setting<number>('indexing.maxTotalMb') ?? 128) * 1024 * 1024 },
-        disabledDiagnosticCodes: setting('diagnostics.disabledCodes'),
-        diagnosticSeverity: setting('diagnostics.severity'),
+        disabledDiagnosticCodes: options.compareCalls ? undefined : options.includeSyntax
+          ? (setting<string[]>('diagnostics.disabledCodes') ?? []).filter(code => code !== 'php.syntax' && code !== 'php.version.unsupported')
+          : setting('diagnostics.disabledCodes'),
+        diagnosticSeverity: options.compareCalls ? undefined : options.includeSyntax
+          ? { ...setting<Record<string, string>>('diagnostics.severity'), 'php.syntax': 'error', 'php.version.unsupported': 'error' }
+          : setting('diagnostics.severity'),
       },
     }, token.token);
     await connection.sendNotification('initialized', {});
@@ -162,26 +185,19 @@ export async function diagnoseCli(args: string[]): Promise<number> {
     const files: FileReport[] = [];
     for (const doc of documents) {
       const uri = pathToFileURL(doc.file).href;
-      const report = await connection.sendRequest<Omit<FileReport, 'uri' | 'file'>>('phpCompanion/diagnoseFile', { uri }, token.token);
+      const report = await connection.sendRequest<Omit<FileReport, 'uri' | 'file'>>('phpCompanion/diagnoseFile', { uri, compareCalls: options.compareCalls }, token.token);
       files.push({ uri, file: doc.file, ...report });
     }
     await connection.sendRequest('shutdown', token.token);
     await connection.sendNotification('exit');
-    const phpstanErrors = values.phpstan ? await runPhpStan(root, files, version, configuredExecutable, signal.signal) : [];
-    if (values.json) console.log(JSON.stringify({ files, phpstanErrors }));
-    else {
-      for (const item of files) for (const diagnostic of item.diagnostics) {
-        const position = diagnostic.range.start;
-        console.log(`${item.file}:${position.line + 1}:${position.character + 1} ${severityLabels[diagnostic.severity ?? 1]} ${diagnostic.code ?? ''} ${diagnostic.message}`);
-      }
-      for (const error of phpstanErrors) console.error(error);
-    }
-    return files.some(item => item.diagnostics.some(diagnostic => (diagnostic.severity ?? 1) <= 2)) || phpstanErrors.length ? 1 : 0;
+    const phpstanErrors = options.phpstan ? await runPhpStan(root, files, version, configuredExecutable, signal.signal) : [];
+    return { files, phpstanErrors };
   } catch (error) {
     if (token.token.isCancellationRequested) throw new Error('Diagnostics cancelled or timed out.');
     throw new Error([childError?.message ?? (error instanceof Error ? error.message : String(error)), stderr.trim()].filter(Boolean).join('\n'));
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener('abort', cancel);
     process.removeListener('SIGINT', cancel);
     process.removeListener('SIGTERM', cancel);
     connection.dispose();

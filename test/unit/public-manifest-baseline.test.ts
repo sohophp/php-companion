@@ -67,6 +67,9 @@ describe('F14 public manifest baseline', () => {
     };
     const phpVersion = coreBaseline.configuration['phpCompanion.phpVersion'];
     expect({ ...core, configuration: coreConfiguration }).toEqual({ ...coreBaseline, commands: [
+      { command: 'phpCompanion.verifyChanges', title: 'Verify PHP changes', category: 'SoPHP' },
+      { command: 'phpCompanion.compareCompatibility', title: 'Compare PHP version compatibility', category: 'SoPHP' },
+      { command: 'phpCompanion.previewComposerChanges', title: 'Preview Composer dependency changes', category: 'SoPHP' },
       { command: 'phpCompanion.previewCoreImpact', title: 'Preview Shared Core Upgrade Impact', category: 'SoPHP' },
       { command: 'phpCompanion.showEnvironment', title: 'Show PHP Resolution Environment', category: 'SoPHP' },
       { command: 'phpCompanion.switchTest', title: 'Switch between PHP Source and Test', category: 'SoPHP' },

@@ -786,6 +786,7 @@ export function analyzePhpDocument(document: TextDocument, parser: PhpSyntaxPars
     diagnostics.push(...versionFeatures.filter((feature) => !knownLegacyClass(feature)).map((feature): Diagnostic => ({
       range: toRange(document, feature), severity: DiagnosticSeverity.Error, code: 'php.version.unsupported', source: 'SoPHP',
       message: diagnosticMessage(language, 'version', feature.feature, feature.minimumVersion, targetVersion),
+      data: { versionSyntax: true },
     })));
     for (const declaration of parsed.declarations) {
       if (declaration.kind !== 'class' || declaration.anonymous) continue;

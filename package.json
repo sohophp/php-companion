@@ -129,6 +129,9 @@
       }
     },
     "commands": [
+      { "command": "phpCompanion.verifyChanges", "title": "%command.verifyChanges%", "category": "SoPHP" },
+      { "command": "phpCompanion.compareCompatibility", "title": "%command.compareCompatibility%", "category": "SoPHP" },
+      { "command": "phpCompanion.previewComposerChanges", "title": "%command.previewComposerChanges%", "category": "SoPHP" },
       { "command": "phpCompanion.previewCoreImpact", "title": "%command.previewCoreImpact%", "category": "SoPHP" },
       { "command": "phpCompanion.showEnvironment", "title": "%command.showEnvironment%", "category": "SoPHP" },
       { "command": "phpCompanion.switchTest", "title": "%command.switchTest%", "category": "SoPHP" },

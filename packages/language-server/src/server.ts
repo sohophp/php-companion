@@ -34,6 +34,8 @@ import {
   type Diagnostic,
   type InitializeResult,
   type InitializeParams,
+  type Location,
+  type Range,
   type TextEdit,
   type TypeHierarchyItem,
 } from 'vscode-languageserver/node.js';
@@ -4848,7 +4850,7 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
   });
 });
 
-connection.onRequest('phpCompanion/diagnoseFile', async (params: { uri: string }, token: CancellationToken) => {
+connection.onRequest('phpCompanion/diagnoseFile', async (params: { uri: string; compareCalls?: boolean }, token: CancellationToken) => {
   if (!cliDiagnostics) throw new ResponseError(LSPErrorCodes.RequestFailed, 'CLI diagnostics mode was not initialized.');
   const document = documents.get(params?.uri);
   if (!document || document.languageId !== 'php') throw new ResponseError(LSPErrorCodes.RequestFailed, 'Open a PHP document before diagnosing it.');
@@ -4861,7 +4863,8 @@ connection.onRequest('phpCompanion/diagnoseFile', async (params: { uri: string }
   await publishDocumentDiagnostics(document, 0, false, result => { diagnostics = result; });
   if (diagnostics === undefined || token.isCancellationRequested) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Diagnostics cancelled.');
   const root = rootForUri(document.uri);
-  return { phpVersion: phpVersionForUri(document.uri), indexComplete: !!root && completeRoots.has(root), diagnostics };
+  const calls = params.compareCalls ? (await semanticForUri(document.uri)).resolvedFunctionCalls(document.uri) : undefined;
+  return { phpVersion: phpVersionForUri(document.uri), indexComplete: !!root && completeRoots.has(root), diagnostics, calls };
 });
 
 connection.onInitialized(() => {
@@ -9362,6 +9365,53 @@ connection.onRequest('phpCompanion/validateInterfaceExtraction', async (params: 
     && phpVersionForUri(document.uri) === phpVersion && currentQueryDocument(document, token, version));
 });
 
+const typeMismatchCodes = new Set(['php.argument.type-mismatch', 'php.return.type-mismatch', 'php.assignment.type-mismatch']);
+
+interface TypeDiagnosticExplanation {
+  subject: string;
+  parameter?: string;
+  expectedType: string;
+  actualType: string;
+  expected?: Location;
+  call?: { name: string; usage?: Location; definition?: Location };
+}
+
+connection.onRequest('phpCompanion/explainTypeDiagnostic', async (params: {
+  uri: string; version: number; code: string; message: string; range: Range;
+}, token: CancellationToken): Promise<TypeDiagnosticExplanation | undefined> => {
+  const document = documents.get(params.uri);
+  if (!document || !currentQueryDocument(document, token, params.version) || !typeMismatchCodes.has(params.code)) return;
+  const published = lastPublishedDiagnostics.get(document.uri);
+  if (published?.document !== document || published.version !== params.version) return;
+  const diagnostics = JSON.parse(published.serialized) as Diagnostic[];
+  const diagnostic = diagnostics.find(item => item.code === params.code && item.message === params.message
+    && item.range.start.line === params.range.start.line && item.range.start.character === params.range.start.character
+    && item.range.end.line === params.range.end.line && item.range.end.character === params.range.end.character);
+  if (!diagnostic) return;
+  const workspace = await semanticForUri(document.uri);
+  if (!currentQueryDocument(document, token, params.version)) return;
+  const start = document.offsetAt(diagnostic.range.start), end = document.offsetAt(diagnostic.range.end);
+  const mismatches = params.code === 'php.argument.type-mismatch' ? workspace.incompatibleArguments(document.uri)
+    : params.code === 'php.return.type-mismatch' ? workspace.incompatibleReturns(document.uri)
+      : workspace.incompatibleAssignments(document.uri);
+  const mismatch = mismatches.find(row => row.start === start && row.end === end);
+  if (!mismatch) return;
+  const declaration = workspace.diagnosticTypeDeclaration(mismatch);
+  const call = workspace.diagnosticExpressionCall(document.uri, start, end);
+  const location = (item: SemanticLocation): Location | undefined => {
+    const target = documents.get(item.uri);
+    const text = workspace.source(item.uri);
+    const file = target ?? (text === undefined ? undefined : TextDocument.create(item.uri, 'php', 0, text));
+    return file && { uri: item.uri, range: { start: file.positionAt(item.start), end: file.positionAt(item.end) } };
+  };
+  return {
+    subject: 'variable' in mismatch && typeof mismatch.variable === 'string' ? mismatch.variable : mismatch.callable,
+    parameter: 'parameter' in mismatch && typeof mismatch.parameter === 'string' ? mismatch.parameter : undefined,
+    expectedType: mismatch.expectedType, actualType: mismatch.actualType, expected: declaration && location(declaration),
+    call: call && { name: call.name, usage: location(call), definition: location(call.declaration) },
+  };
+});
+
 connection.onCodeAction(async (params, token) => {
   const { textDocument, range, context } = params;
   const requestedImportSort = (params as typeof params & { phpCompanion?: { importSort?: unknown } }).phpCompanion?.importSort;
@@ -9372,6 +9422,17 @@ connection.onCodeAction(async (params, token) => {
   const targetPhpVersion = phpVersionForUri(document.uri);
   const actions: CodeAction[] = [];
   const localWorkspace = await semanticForUri(document.uri);
+  if (context.triggerKind !== 2 && (!context.only || context.only.some(kind => CodeActionKind.QuickFix.startsWith(kind)))) {
+    for (const diagnostic of context.diagnostics) {
+      if (diagnostic.source !== 'SoPHP' || !typeMismatchCodes.has(String(diagnostic.code))) continue;
+      const title = codeActionTitle(clientDiagnosticLanguage, 'explainTypeDiagnostic');
+      actions.push({ title, kind: CodeActionKind.QuickFix, diagnostics: [diagnostic], command: {
+        title, command: 'phpCompanion.explainTypeDiagnostic', arguments: [document.uri, queryVersion, {
+          code: diagnostic.code, message: diagnostic.message, range: diagnostic.range,
+        }],
+      } });
+    }
+  }
   const diagnostic = context.diagnostics.find((item) => item.code === 'php.namespace.psr4');
   const expected = (diagnostic?.data as { expectedNamespace?: unknown } | undefined)?.expectedNamespace;
   const source = document.getText();
