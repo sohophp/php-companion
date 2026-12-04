@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-04
+
+- Explain argument, return, and property type diagnostics with definition links and Markdown export.
+- Verify formatting, syntax, and semantics for changed or staged PHP files, with optional project tests for working-tree checks.
+- Compare two PHP targets and preview Composer dependency and platform requirement changes from the editor or CLI.
+
 ## 0.6.0 - 2026-12-02
 
 - Inspect PHP resolution and shared-core upgrade impact, navigate between source and tests, and complete enum match arms.
