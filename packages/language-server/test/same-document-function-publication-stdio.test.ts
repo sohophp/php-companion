@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -68,7 +68,7 @@ it.each((['7.2', '8.5'] as const).flatMap(phpVersion =>
   '%s',
   async (_name, phpVersion, indexingMode, change) => {
     const declarationChange = change !== 'implementation', superseded = change === 'superseded';
-    const root = await mkdtemp(join(tmpdir(), 'sophp-signature-publication-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'sophp-signature-publication-')));
     let active: ChildProcessWithoutNullStreams | undefined;
     try {
       await mkdir(join(root, 'src'));
@@ -86,9 +86,9 @@ it.each((['7.2', '8.5'] as const).flatMap(phpVersion =>
         initializationOptions: {testMode: true, phpVersion, indexingMode, cacheDirectory: join(root, '.cache')}});
       notify('initialized', {});
       notify('textDocument/didOpen', {textDocument: {uri, languageId: 'php', version: 1, text: before}});
-      await wait(message => message.method === 'window/logMessage'
-        && message.params.message.includes('[test-interop-document-refreshed]')
-        && message.params.message.includes(uri) && message.params.message.includes('version=1'));
+      // A disk-identical open may already be indexed and leave interop unchanged.
+      await wait(message => message.method === 'textDocument/publishDiagnostics'
+        && message.params.uri === uri && message.params.version === 1);
       const query = (source: string): Promise<any> => request('textDocument/signatureHelp', {
         textDocument: {uri}, position: position(source, source.lastIndexOf('inner(false)') + 'inner('.length),
       });

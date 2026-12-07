@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.8.0 - 2026-12-08
+## 0.8.1 - 2026-12-08
 
-- Coordinate the Symfony extension with SoPHP and Dev Pack 0.8.0.
+- Coordinate the Symfony extension with SoPHP and Dev Pack 0.8.1.
 
 ## 0.7.0 - 2026-12-04
 

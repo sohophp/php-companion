@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 - 2026-12-08
+## 0.8.1 - 2026-12-08
 
 - Run PHPUnit and Pest with line coverage, inspect assertion diffs, and rerun failed datasets.
 - Run PHPStan and Composer scripts, inspect project tool paths, and create persistent PHP scratch files.
