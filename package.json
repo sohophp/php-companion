@@ -66,7 +66,7 @@
     "test:benchmark-cleanup": "node --test scripts/test/benchmark-editing-cleanup.test.mjs scripts/test/benchmark-c2-session-cleanup.test.mjs",
     "test:index-runtime": "node --test scripts/test/index-runtime-compatibility.test.mjs",
     "test": "pnpm test:packages && pnpm test:benchmark-cleanup && pnpm test:index-runtime && pnpm --dir packages/php-companion-symfony test && vitest run",
-    "pretest:integration:php": "pnpm --filter @php-companion/runtime-probe build && pnpm --filter @php-companion/language-spec build",
+    "pretest:integration:php": "pnpm --filter @php-companion/runtime-probe build && pnpm --filter @php-companion/language-spec build && pnpm --filter @php-companion/parser build && pnpm --filter @php-companion/project build",
     "test:integration:php": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "test:extension": "pnpm build && pnpm --dir packages/php-companion-symfony build && node scripts/run-extension-test.mjs ./dist-test/runTest.js",
