@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
-import { isAutoloadPathExcluded, type ComposerProject } from '@php-companion/project';
+import { isAutoloadPathExcluded, isWorkspaceIndexPathExcluded, type ComposerProject } from '@php-companion/project';
 
 interface QueueEntry { path: string; ancestors: readonly string[]; root: boolean; }
 export interface PortableCandidateSearchInput {
@@ -32,6 +32,7 @@ export function scanPortableCandidates(input: PortableCandidateSearchInput): str
       return undefined;
     }
     if (info.isDirectory()) {
+      if (input.project.workspaceIndexExclusions && isWorkspaceIndexPathExcluded(input.project, entry.path, true)) continue;
       let canonical: string; let children;
       try { canonical = realpathSync(entry.path); children = readdirSync(entry.path, { withFileTypes: true }); }
       catch { return undefined; }

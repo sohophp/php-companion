@@ -8,6 +8,7 @@ const titles = {
   removeUnusedImport: ['Remove unused import', '移除未使用的导入'],
   nullSafeAccess: ['Use null-safe member access', '使用 null 安全成员访问'],
   explicitNullability: ['Declare parameter type as explicitly nullable', '将参数类型显式声明为可空'],
+  generateMissingMethod: ['Create private method {0}', '创建私有方法 {0}'],
   declareProperty: ['Declare property ${0} in {1}', '在 {1} 中声明属性 ${0}'],
   extractVariable: ['Extract to ${0}', '提取到 ${0}'],
   extractMethod: ['Extract method {0}', '提取方法 {0}'],

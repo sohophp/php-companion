@@ -12,7 +12,7 @@ Run the project's configured test suite, one file, or a matching test.
   --project DIR    Run the suite for a project inside the workspace.
   --settings FILE  Read VS Code user settings before workspace settings.
   --runner NAME    Auto-detect Pest or PHPUnit when omitted.
-  --executable PHP_SCRIPT  Override the project's vendor/bin runner.
+  --executable PHP_SCRIPT  Override the runner discovered in the project's Composer bin directory.
   --configuration FILE    Override the project's PHPUnit XML configuration.
   --php PATH       Override the PHP runtime.
   --list           List tests instead of running them. Supports --json.

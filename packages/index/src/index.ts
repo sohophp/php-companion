@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { dependencyAutoloadPaths, isAutoloadPathExcluded, loadComposerProject, projectAutoloadPaths, type ComposerProject } from '@php-companion/project';
+import { dependencyAutoloadPaths, isAutoloadPathExcluded, isWorkspaceIndexPathExcluded, loadComposerProject, projectAutoloadPaths, type ComposerProject } from '@php-companion/project';
 
 export { DocumentKeyIndex, DEFAULT_DOCUMENT_KEY_INDEX_LIMITS,
   type DocumentKeyIndexLimits, type DocumentKeyIndexStats } from './inverted.js';
@@ -36,13 +36,16 @@ function validateLimits(limits: ProjectIndexLimits): void {
   }
 }
 
-async function phpFiles(directory: string, output: Set<string>, limit: number, include: (path: string) => boolean, shouldContinue?: () => boolean): Promise<boolean> {
+async function phpFiles(directory: string, output: Set<string>, limit: number, include: (path: string) => boolean, shouldContinue?: () => boolean, prune?: (path: string) => boolean): Promise<boolean> {
   if (shouldContinue?.() === false) return false;
-  if (output.size >= limit) return true;
-  let entries; try { entries = await readdir(directory, { recursive: true, withFileTypes: true }); } catch { return true; }
+  if (output.size >= limit || prune?.(directory)) return true;
+  let entries;
+  if (!prune) {
+    try { entries = await readdir(directory, { recursive: true, withFileTypes: true }); } catch { return true; }
+  }
   let files: string[];
   // Node 20.0 predates recursive readdir and both Dirent path fields.
-  if (entries.some(entry => entry.parentPath === undefined && entry.path === undefined)) {
+  if (!entries || entries.some(entry => entry.parentPath === undefined && entry.path === undefined)) {
     files = [];
     const pending = [directory];
     try {
@@ -52,7 +55,7 @@ async function phpFiles(directory: string, output: Set<string>, limit: number, i
         const children = await readdir(current, { withFileTypes: true });
         for (const entry of children) {
           const path = join(current, entry.name);
-          if (entry.isDirectory()) pending.push(path);
+          if (entry.isDirectory() && !prune?.(path)) pending.push(path);
           else if (entry.isFile() && entry.name.toLowerCase().endsWith('.php')) files.push(path);
         }
       }
@@ -87,10 +90,12 @@ export async function indexComposerSources(root: string, options: ProjectIndexOp
   const inventoryLimit = options.skipSourceOutsideBudget ? Math.max(50_000, limits.maxFiles) : limits.maxFiles;
   const projectCandidates = new Set<string>();
   const include = (path: string): boolean => !isAutoloadPathExcluded(project, path);
+  const prune = project.workspaceIndexExclusions
+    ? (path: string): boolean => isWorkspaceIndexPathExcluded(project, path, true) : undefined;
   for (const path of projectAutoloadPaths(project)) {
     if (options.shouldContinue?.() === false) return { files: 0, bytes: 0, cached: 0, complete: false, projectComplete: false, warnings: [...warnings, 'Project indexing was cancelled.'] };
     let info; try { info = await stat(path); } catch { continue; }
-    if (info.isDirectory() && !await phpFiles(path, projectCandidates, inventoryLimit + 1, include, options.shouldContinue)) return { files: 0, bytes: 0, cached: 0, complete: false, projectComplete: false, warnings: [...warnings, 'Project indexing was cancelled.'] };
+    if (info.isDirectory() && !await phpFiles(path, projectCandidates, inventoryLimit + 1, include, options.shouldContinue, prune)) return { files: 0, bytes: 0, cached: 0, complete: false, projectComplete: false, warnings: [...warnings, 'Project indexing was cancelled.'] };
     else if (info.isFile() && path.toLowerCase().endsWith('.php') && include(path)) projectCandidates.add(path);
   }
   const projectFiles = [...projectCandidates];

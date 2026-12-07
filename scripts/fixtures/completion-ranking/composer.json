@@ -1,0 +1,4 @@
+{
+  "name": "sophp/completion-ranking-samples",
+  "autoload": { "files": ["RankSamples.php"] }
+}

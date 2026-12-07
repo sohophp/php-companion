@@ -22,7 +22,7 @@ class SoPhpLanguageClient extends LanguageClient {
 
   override handleFailedRequest<T>(type: MessageSignature, token: vscode.CancellationToken | undefined,
     error: unknown, defaultValue: T, showNotification?: boolean): T {
-    if ((type.method === 'textDocument/references' || type.method === 'textDocument/implementation')
+    if ((type.method === 'textDocument/references' || type.method === 'textDocument/implementation' || type.method.startsWith('callHierarchy/'))
       && error instanceof ResponseError && error.code === LSPErrorCodes.RequestFailed
       && error.data?.kind === 'sophp.navigationIncomplete' && typeof error.data.status === 'string') {
       if (token?.isCancellationRequested) return defaultValue;
@@ -128,6 +128,14 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
   const stateRootUri = (state: FolderState): vscode.Uri => state.projectRoot
     ? state.folder.uri.scheme === 'file' ? vscode.Uri.file(state.projectRoot) : state.folder.uri.with({ path: state.projectRoot.replaceAll('\\', '/') })
     : state.folder.uri;
+  const configuredIndexExclusions = (): Array<{ uri: string; patterns: string[] }> =>
+    (vscode.workspace.workspaceFolders ?? []).flatMap(folder => {
+      const settings = vscode.workspace.getConfiguration('phpCompanion', folder.uri);
+      const inspected = settings.inspect<string[]>('files.exclude');
+      if (!inspected || [inspected.globalValue, inspected.workspaceValue, inspected.workspaceFolderValue].every(value => value === undefined))
+        return [];
+      return [{ uri: folder.uri.toString(), patterns: settings.get<string[]>('files.exclude', []) }];
+    });
   const phpExtensionAvailability = (): PhpExtensionAvailabilityEntry[] => {
     const entries = new Map<string, PhpExtensionAvailabilityEntry>();
     for (const folder of vscode.workspace.workspaceFolders ?? []) entries.set(folder.uri.toString(), {
@@ -242,6 +250,9 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
         builtinDocumentation.mapDefinition(await next(document, position, token)),
       provideReferences: async (document, position, referenceContext, token, next) =>
         builtinDocumentation.mapReferences(await next(document, position, referenceContext, token)),
+      provideCodeLenses: (document, token, next) =>
+        vscode.workspace.getConfiguration('phpCompanion', document.uri).get<boolean>('codeLens.inheritedMethods', false)
+          ? next(document, token) : [],
       provideCodeActions: async (document, range, context, token, next) => {
         const sourceVersion = document.version;
         const sourceText = document.getText();
@@ -284,6 +295,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
       phpVersion: projectPhpVersions()[0]?.version ?? (configuration.get<string>('phpVersion', 'auto') === 'auto'
         ? '7.2' : configuration.get<string>('phpVersion', '7.2')),
       phpVersions: projectPhpVersions(),
+      workspaceIndexExclusions: configuredIndexExclusions(),
       indexingMode: configuration.get<'off' | 'onDemand' | 'progressive' | 'experimental'>('indexing.mode', 'onDemand'),
       referenceMemoryBudgetMiB: configuration.get<number>('indexing.referenceMemoryBudgetMiB', 1536),
       experimentalReferenceSourceOnly: configuration.get<boolean>('indexing.experimentalSourceOnlyReferences', false),
@@ -391,17 +403,17 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
     async () => { await client.start(); },
     error => {
       if (testLifecycle) testLifecycle.restartFailures += 1;
-      output.warn(`Unable to restart SoPHP for PHP version settings: ${String(error)}`);
+      output.warn(`Unable to restart SoPHP for workspace settings: ${String(error)}`);
     },
   );
   context.subscriptions.push(workspaceRestarts);
-  let versionRestartTimer: ReturnType<typeof setTimeout> | undefined;
+  let workspaceRestartTimer: ReturnType<typeof setTimeout> | undefined;
   let versionSignature = JSON.stringify(projectPhpVersions());
-  const scheduleVersionRestart = (): void => {
+  const scheduleWorkspaceRestart = (): void => {
     if (stopping) return;
-    if (versionRestartTimer) clearTimeout(versionRestartTimer);
-    versionRestartTimer = setTimeout(() => {
-      versionRestartTimer = undefined;
+    if (workspaceRestartTimer) clearTimeout(workspaceRestartTimer);
+    workspaceRestartTimer = setTimeout(() => {
+      workspaceRestartTimer = undefined;
       if (!stopping) workspaceRestarts.request();
     }, 250);
   };
@@ -484,6 +496,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
       if (event.affectsConfiguration('symfonyLsp.runtimeIndexing') || event.affectsConfiguration('phpCompanion.symfony.environment')) updateRouteProviders();
       if (event.affectsConfiguration('phpCompanion.symfony.winstarRoutes.enabled')) updateBundledRouteProviders();
       if (event.affectsConfiguration('phpCompanion.disabledExtensions')) updatePhpExtensionAvailability();
+      if (event.affectsConfiguration('phpCompanion.files.exclude') || event.affectsConfiguration('phpCompanion.codeLens.inheritedMethods')) scheduleWorkspaceRestart();
       if (event.affectsConfiguration('phpCompanion.phpExecutablePath') || event.affectsConfiguration('phpCompanion.phpVersion')) {
         if (testLifecycle) testLifecycle.pendingVersionRefreshes += 1;
         void versions.refresh().catch((error: unknown) =>
@@ -493,7 +506,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       if (testLifecycle) testLifecycle.pendingVersionRefreshes += 1;
-      void versions.refresh().then(scheduleVersionRestart).catch((error: unknown) =>
+      void versions.refresh().then(scheduleWorkspaceRestart).catch((error: unknown) =>
         output.warn(`Unable to refresh PHP folders: ${String(error)}`))
         .finally(() => { if (testLifecycle) testLifecycle.pendingVersionRefreshes -= 1; });
       updateRouteProviders(); updateBundledRouteProviders(); updatePhpExtensionAvailability();
@@ -502,7 +515,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
     vscode.workspace.onDidOpenTextDocument((document) => { if (['yaml', 'xml'].includes(document.languageId)) updateFrameworkDocumentSnapshots(); }),
     vscode.workspace.onDidChangeTextDocument((event) => { if (['yaml', 'xml'].includes(event.document.languageId)) updateFrameworkDocumentSnapshots(); }),
     vscode.workspace.onDidCloseTextDocument((document) => { if (['yaml', 'xml'].includes(document.languageId)) updateFrameworkDocumentSnapshots(); }),
-    { dispose: () => { if (frameworkSnapshotTimer) clearTimeout(frameworkSnapshotTimer); if (versionRestartTimer) clearTimeout(versionRestartTimer); } },
+    { dispose: () => { if (frameworkSnapshotTimer) clearTimeout(frameworkSnapshotTimer); if (workspaceRestartTimer) clearTimeout(workspaceRestartTimer); } },
     vscode.window.onDidChangeActiveTextEditor(prewarmActiveReference),
     vscode.window.onDidChangeTextEditorSelection(prewarmActiveReference),
     vscode.workspace.onDidChangeTextDocument((event) => {
@@ -527,7 +540,7 @@ export async function startLanguageServer(context: vscode.ExtensionContext, outp
     await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 100));
   }));
   if (testLifecycle) context.subscriptions.push(vscode.commands.registerCommand('phpCompanion._testLanguageServerLifecycle', () => ({
-    ...testLifecycle, restarting: workspaceRestarts.isRunning, scheduled: versionRestartTimer !== undefined,
+    ...testLifecycle, restarting: workspaceRestarts.isRunning, scheduled: workspaceRestartTimer !== undefined,
   })));
   // This is intentionally registered last so it runs first during disposal.
   context.subscriptions.push({ dispose: () => { stopping = true; } });

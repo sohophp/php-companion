@@ -8,6 +8,7 @@ export interface ReferenceInputSnapshotOptions {
   sourceRoots: readonly string[];
   /** File extensions to discover under source roots; omitted means PHP only. */
   sourceExtensions?: readonly string[];
+  excludeSourcePath?: (path: string, directory: boolean) => boolean;
   /** Additional roots with their own extensions; '*' includes every regular file. */
   scopedSourceRoots?: readonly { path: string; extensions: readonly string[] }[];
   /** Include file identity and timestamps when an input selection depends on mtime. */
@@ -63,6 +64,7 @@ export async function captureReferenceInputSnapshot(options: ReferenceInputSnaps
   const rootSelections = [...selections].map(([path, selected]) => ({ path, extensions: [...selected].sort() }))
     .sort((left, right) => left.path.localeCompare(right.path));
   const roots = rootSelections.map((selection) => selection.path);
+  const explicitRoots = new Set(options.scopedSourceRoots?.map(root => resolve(root.path)));
   const additional = [...new Set((options.additionalFiles ?? []).map((path) => resolve(path)))].sort();
   if (roots.length + additional.length > maxFiles) return undefined;
   const documents = (options.documents ?? []).map(({ uri, source }) => [uri, digest(source)] as const)
@@ -76,6 +78,8 @@ export async function captureReferenceInputSnapshot(options: ReferenceInputSnaps
     const files = new Set<string>(); const identities: Discovery['roots'] = []; let directories = 0;
     for (const { path, extensions: selectedExtensions } of rootSelections) {
       if (!active()) return undefined;
+      const excluded = explicitRoots.has(path) ? undefined : options.excludeSourcePath;
+      if (excluded?.(path, true)) continue;
       let resolved: string;
       try { resolved = await realpath(path); }
       catch (error) { if (!missing(error)) return undefined; identities.push([path, null]); continue; }
@@ -92,10 +96,11 @@ export async function captureReferenceInputSnapshot(options: ReferenceInputSnaps
           for (const listing of batch) {
             if (!listing) return undefined;
             for (const entry of listing.entries) {
+              const child = join(listing.directory, entry.name);
+              if (excluded?.(child, entry.isDirectory() || entry.isSymbolicLink())) continue;
               // Nested links may hide PHP files or redirect a previous lookup.
               // Recompute instead of claiming a complete snapshot of that graph.
               if (entry.isSymbolicLink()) return undefined;
-              const child = join(listing.directory, entry.name);
               if (entry.isDirectory()) pending.push(child);
               else if (entry.isFile() && (selectedExtensions.includes('*')
                 || selectedExtensions.some((extension) => entry.name.toLowerCase().endsWith(extension)))) files.add(child);

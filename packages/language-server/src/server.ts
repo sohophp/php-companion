@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { enumMatchEdit } from './enumMatch.js';
+import { isPhpStormMetadataPath, loadPhpStormMetadata } from './phpStormMetadata.js';
 import { hasFollowingCallParenthesis, nextPhpTokenOffset } from './completionCallTrivia.js';
 import { PhpSyntaxParser, type PhpParserPaths, type PreparedPhpDocument } from '@php-companion/parser';
-import { SemanticWorkspace, completionIdentifierPrefix, completionMatchRank, quoteCompletionLiteral, type SemanticLocation, type SemanticUpdateResult, type PhpDeclarationNameCompletionContext, type PhpKeywordCompletionContext, type PhpInitializerCompletionKind, type TypeInfo, type TypeRename } from '@php-companion/semantic';
+import { SemanticWorkspace, completionIdentifierPrefix, completionMatchRank, quoteCompletionLiteral, type CallHierarchySymbol, type SemanticLocation, type SemanticUpdateResult, type PhpDeclarationNameCompletionContext, type PhpKeywordCompletionContext, type PhpInitializerCompletionKind, type TypeInfo, type TypeRename } from '@php-companion/semantic';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -28,14 +29,18 @@ import {
   SymbolKind,
   TextDocuments,
   TextDocumentSyncKind,
+  type CallHierarchyItem,
+  type CodeLens,
   type CodeAction,
   type CancellationToken,
   type CompletionItem,
   type Diagnostic,
+  type DocumentLink,
   type InitializeResult,
   type InitializeParams,
   type Location,
   type Range,
+  type SelectionRange,
   type TextEdit,
   type TypeHierarchyItem,
 } from 'vscode-languageserver/node.js';
@@ -54,7 +59,7 @@ import { normalizePcntlRuntimeFacts, type PcntlRuntimeFacts } from '@php-compani
 import { DEFAULT_INDEX_LIMITS, PendingChanges, createSourceCandidateSummary, indexComposerSources, sourceCandidateSummaryDecision,
   type ProjectIndexLimits, type IndexProgress } from '@php-companion/index';
 import { createEditPlan, isValidPhpIdentifier } from '@php-companion/refactor';
-import { allPsr4Mappings, discoverComposerRoots, findComposerRoot, loadComposerProject, loadGeneratedClassmap, allAutoloadPaths, projectAutoloadPaths, isAutoloadPathExcluded, resolvePsr0Class, resolvePsr4Class, resolvePsr4Namespaces,
+import { allPsr4Mappings, discoverComposerRoots, findComposerRoot, loadComposerProject, loadGeneratedClassmap, allAutoloadPaths, projectAutoloadPaths, isAutoloadPathExcluded, isWorkspaceIndexPathExcluded, resolvePsr0Class, resolvePsr4Class, resolvePsr4Namespaces,
   collectMapping, type ComposerProject, type Psr4Mapping } from '@php-companion/project';
 import { symfonyPhpParameterReferenceAt, symfonyPhpParameterReferencePrefixAt, symfonyPhpParameterReferences, symfonyPhpServiceReferenceAt, symfonyPhpServiceReferencePrefixAt, symfonyPhpServiceReferences, symfonyRouteCallAt, symfonyRouteParameterCallAt, symfonyRouteNameText, symfonyXmlParameterReferenceAt, symfonyXmlParameterReferencePrefixAt, symfonyXmlParameterReferences, symfonyXmlServiceReferenceAt, symfonyXmlServiceReferencePrefixAt, symfonyXmlServiceReferences, symfonyYamlParameterReferenceAt, symfonyYamlParameterReferencePrefixAt, symfonyYamlParameterReferences, symfonyYamlRouteControllerAt, symfonyYamlServiceReferenceAt, symfonyYamlServiceReferencePrefixAt, symfonyYamlServiceReferences, type SymfonyRouteCall, type SymfonyRouteParameterCall, resolveSymfonyAutowireTypes, symfonyAutowireServiceIdAt, symfonyAutowireServiceIdReferences, type SymfonyAutowireResolution, type SymfonyCompiledMethodArgumentFact, type SymfonyCompiledPropertyArgumentFact, type SymfonyServiceFact } from '@php-companion/framework-symfony';
 import { symfonyPhpParameterDeclarations, symfonyXmlParameterDeclarations, symfonyYamlParameterDeclarations } from '@php-companion/framework-symfony';
@@ -313,11 +318,33 @@ function invalidateSemanticProviderRequests(): void {
   for (const revisions of controllerContextProviderRevisionsByRoot.values()) revisions.full += 1;
 }
 
+const workspaceIndexExclusions = new Map<string, NonNullable<ComposerProject['workspaceIndexExclusions']>>();
+
+function setWorkspaceIndexExclusions(value: unknown): void {
+  workspaceIndexExclusions.clear();
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    if (!item || typeof item.uri !== 'string' || !Array.isArray(item.patterns)) continue;
+    const folder = workspaceFolderLocations.find(location => location.uri === item.uri);
+    const patterns = item.patterns.filter((pattern: unknown): pattern is string =>
+      typeof pattern === 'string' && pattern.trim() !== '');
+    if (folder && patterns.length) workspaceIndexExclusions.set(folder.path, { root: folder.path, patterns });
+  }
+}
+
 function composerProjectForRoot(root: string): Promise<ComposerProject | undefined> {
   let project = composerProjectsByRoot.get(root);
   if (!project) {
     project = loadComposerProject(root)
-      .then((loaded) => { connection.console.info(outputMessage(clientDiagnosticLanguage, 'composerSnapshotLoaded', root)); return loaded; })
+      .then((loaded) => {
+        if (loaded && workspaceIndexExclusions.size) {
+          const folder = workspaceFolderForPath(workspaceAliasPath(root));
+          const policy = folder && workspaceIndexExclusions.get(folder);
+          if (policy) loaded.workspaceIndexExclusions = policy;
+        }
+        connection.console.info(outputMessage(clientDiagnosticLanguage, 'composerSnapshotLoaded', root));
+        return loaded;
+      })
       .catch((error) => { composerProjectsByRoot.delete(root); throw error; });
     composerProjectsByRoot.set(root, project);
   }
@@ -1641,19 +1668,15 @@ function pathForUri(uri: string): string | undefined {
 
 type PhpSyntaxNode = ReturnType<PhpSyntaxParser['parseTree']>['rootNode'];
 
-function staticIncludePathAt(source: string, offset: number, sourcePath: string, root: PhpSyntaxNode): string | undefined {
-  let current: PhpSyntaxNode | null = root.descendantForIndex(offset);
-  while (current && current.type !== 'string') current = current.parent;
-  if (!current || offset < current.startIndex || offset >= current.endIndex) return undefined;
-  let include: PhpSyntaxNode | null = current.parent;
-  while (include && !['include_expression', 'include_once_expression', 'require_expression', 'require_once_expression'].includes(include.type)) {
-    include = include.parent;
-  }
-  if (!include) return undefined;
+const phpIncludeExpressions = ['include_expression', 'include_once_expression', 'require_expression', 'require_once_expression'];
+const phpIncludeKeyword = /\b(?:include|require)(?:_once)?\b/iu;
+
+function staticIncludePath(source: string, sourcePath: string, root: PhpSyntaxNode, include: PhpSyntaxNode): string | undefined {
   const directory = dirname(sourcePath);
-  const hasNamespaceOrFunctionImport = root.descendantsOfType(['namespace_definition', 'namespace_use_declaration'])
+  const hasNamespaceOrFunctionImport = (): boolean => root.descendantsOfType(['namespace_definition', 'namespace_use_declaration'])
     .some((node) => node.type === 'namespace_definition' || /\buse\s+function\b/iu.test(source.slice(node.startIndex, node.endIndex)));
-  const value = (node: PhpSyntaxNode): string | undefined => {
+  const value = (node: PhpSyntaxNode, remaining = 64): string | undefined => {
+    if (remaining === 0) return undefined;
     if (node.type === 'name' && source.slice(node.startIndex, node.endIndex).toUpperCase() === '__DIR__') return directory;
     if (node.type === 'name' && source.slice(node.startIndex, node.endIndex).toUpperCase() === '__FILE__') return sourcePath;
     if (node.type === 'string') {
@@ -1661,15 +1684,15 @@ function staticIncludePathAt(source: string, offset: number, sourcePath: string,
       const match = /^(['"])([^\\\r\n$]*)\1$/u.exec(literal);
       return match?.[2];
     }
-    if (node.type === 'parenthesized_expression') return node.namedChildren.length === 1 ? value(node.namedChildren[0]!) : undefined;
+    if (node.type === 'parenthesized_expression') return node.namedChildren.length === 1 ? value(node.namedChildren[0]!, remaining - 1) : undefined;
     if (node.type === 'function_call_expression') {
       const functionName = node.childForFieldName('function');
       const name = functionName && source.slice(functionName.startIndex, functionName.endIndex);
-      if (name !== '\\dirname' && (name !== 'dirname' || hasNamespaceOrFunctionImport)) return undefined;
+      if (name !== '\\dirname' && (name !== 'dirname' || hasNamespaceOrFunctionImport())) return undefined;
       const argumentsNode = node.childForFieldName('arguments');
       const args = argumentsNode?.namedChildren ?? [];
       if (args.length < 1 || args.length > 2 || args.some((argument) => argument.type !== 'argument' || argument.namedChildren.length !== 1)) return undefined;
-      const path = value(args[0]!.namedChildren[0]!);
+      const path = value(args[0]!.namedChildren[0]!, remaining - 1);
       const levelSource = args[1]?.namedChildren[0];
       const levels = levelSource && levelSource.type === 'integer'
         ? Number(source.slice(levelSource.startIndex, levelSource.endIndex)) : args.length === 1 ? 1 : NaN;
@@ -1681,7 +1704,7 @@ function staticIncludePathAt(source: string, offset: number, sourcePath: string,
     if (node.type === 'binary_expression' && node.namedChildren.length === 2) {
       const [left, right] = node.namedChildren;
       if (source.slice(left!.endIndex, right!.startIndex).trim() !== '.') return undefined;
-      const prefix = value(left!); const suffix = value(right!);
+      const prefix = value(left!, remaining - 1); const suffix = value(right!, remaining - 1);
       return prefix === undefined || suffix === undefined ? undefined : prefix + suffix;
     }
     return undefined;
@@ -1691,12 +1714,21 @@ function staticIncludePathAt(source: string, offset: number, sourcePath: string,
   return target && isAbsolute(target) ? resolve(target) : undefined;
 }
 
+function staticIncludePathAt(source: string, offset: number, sourcePath: string, root: PhpSyntaxNode): string | undefined {
+  let literal: PhpSyntaxNode | null = root.descendantForIndex(offset);
+  while (literal && literal.type !== 'string') literal = literal.parent;
+  if (!literal || offset < literal.startIndex || offset >= literal.endIndex) return undefined;
+  let include = literal.parent;
+  while (include && !phpIncludeExpressions.includes(include.type)) include = include.parent;
+  return include ? staticIncludePath(source, sourcePath, root, include) : undefined;
+}
+
 async function staticIncludeDefinition(document: TextDocument, offset: number): Promise<string | undefined> {
   const sourcePath = pathForUri(document.uri);
   if (!sourcePath || document.languageId !== 'php') return undefined;
   const source = document.getText();
-  if (!/\b(?:include|require)(?:_once)?\b/iu.test(source)) return undefined;
-  const tree = (await parser()).parseTree(source);
+  if (!phpIncludeKeyword.test(source)) return undefined;
+  const tree = (await parser()).parseTree(source, undefined, document.uri);
   try {
     const target = staticIncludePathAt(source, offset, sourcePath, tree.rootNode);
     if (target && (await stat(target).catch(() => undefined))?.isFile()) return pathToFileURL(target).toString();
@@ -1718,10 +1750,9 @@ async function withBootstrapDeclarations<T>(document: TextDocument, names: reado
   const tree = syntax.parseTree(source);
   const targets = new Set<string>();
   try {
-    for (const node of tree.rootNode.descendantsOfType(['require_expression', 'require_once_expression', 'include_expression', 'include_once_expression'])) {
+    for (const node of tree.rootNode.descendantsOfType(phpIncludeExpressions)) {
       if (!node.text.includes('/autoload.php')) continue;
-      const literal = node.descendantsOfType('string')[0];
-      const target = literal && staticIncludePathAt(source, literal.startIndex, path, tree.rootNode);
+      const target = staticIncludePath(source, path, tree.rootNode, node);
       if (!target || basename(target) !== 'autoload.php' || basename(dirname(target)) !== 'vendor') return undefined;
       targets.add(target);
     }
@@ -1846,6 +1877,42 @@ function semanticForKey(key: string): Promise<SemanticWorkspace> {
 }
 
 function semanticForRoot(root: string): Promise<SemanticWorkspace> { return semanticForKey(`root:${root}`); }
+
+const phpStormMetadataLoads = new Map<string, Promise<void>>();
+const phpStormMetadataWorkspaces = new WeakSet<SemanticWorkspace>();
+
+function invalidatePhpStormMetadata(uri: string): void {
+  const path = pathForUri(uri);
+  if (!path || !path.includes('.phpstorm.meta.php')) return;
+  const root = rootForUri(uri);
+  if (root && isPhpStormMetadataPath(root, workspaceAliasPath(path))) phpStormMetadataLoads.delete(root);
+}
+
+async function ensurePhpStormMetadata(root: string, workspace: SemanticWorkspace): Promise<void> {
+  let pending = phpStormMetadataLoads.get(root);
+  if (!pending) {
+    const openSources = new Map<string, string>();
+    for (const document of documents.all()) {
+      const path = pathForUri(document.uri);
+      if (document.languageId !== 'php' || !path?.includes('.phpstorm.meta.php')) continue;
+      const alias = workspaceAliasPath(path);
+      if (isPhpStormMetadataPath(root, alias) && rootForUri(document.uri) === root) openSources.set(alias, document.getText());
+    }
+    pending = parser().then(async (syntaxParser) => {
+      const facts = await loadPhpStormMetadata(root, syntaxParser, openSources, indexedUriResolver(root)).catch(() => undefined);
+      if (phpStormMetadataLoads.get(root) !== pending) return;
+      if (facts?.literalMethodReturns.length || facts?.literalFunctionReturns.length || phpStormMetadataWorkspaces.has(workspace)) {
+        workspace.replacePhpStormMetadata(facts?.literalMethodReturns ?? [], facts?.literalFunctionReturns ?? []);
+        phpStormMetadataWorkspaces.add(workspace);
+      }
+    });
+    phpStormMetadataLoads.set(root, pending);
+  }
+  await pending;
+  if (!shuttingDown && workspaceRoots.includes(root) && phpStormMetadataLoads.get(root) !== pending)
+    await ensurePhpStormMetadata(root, workspace);
+}
+
 async function ensureComposerRootForUri(uri: string): Promise<void> {
   if (indexingMode !== 'onDemand') return;
   const uriPath = pathForUri(uri);
@@ -1915,6 +1982,7 @@ async function semanticForQueryRoot(root: string | undefined): Promise<SemanticW
   const pending = root ? builtinRefreshesByRoot.get(root) : undefined;
   if (pending) return pending.then(() => semanticForQueryRoot(root));
   const workspace = await (root ? semanticForRoot(root) : semanticForKey('loose'));
+  if (root) await ensurePhpStormMetadata(root, workspace);
   if (shuttingDown) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'SoPHP is shutting down.');
   return workspace;
 }
@@ -3152,6 +3220,7 @@ async function indexWorkspace(generation: number, changedComposerPaths?: readonl
     const activeKeys = new Set(workspaceRoots.map((root) => `root:${root}`));
     for (const [key, candidate] of [...semanticWorkspaces]) {
       if (!key.startsWith('root:') || activeKeys.has(key)) continue;
+      phpStormMetadataLoads.delete(key.slice('root:'.length));
       (await candidate).dispose(); semanticWorkspaces.delete(key);
       typeNameCatalogsByRoot.delete(key.slice('root:'.length));
       typeNameCatalogsByRoot.delete(`${key.slice('root:'.length)}\0project`);
@@ -3402,6 +3471,11 @@ function referencePreProviderEnvironment(root: string, project: ComposerProject,
     semanticProviders, routeProviders, symfonyRouteProviders,
     documents: documents.all().map((document) => [document.uri, referenceSourceHash(document.getText())]).sort() }));
 }
+function referenceSourceExclusion(project: ComposerProject): ((path: string, directory: boolean) => boolean) | undefined {
+  return project.workspaceIndexExclusions
+    ? (path, directory): boolean => isWorkspaceIndexPathExcluded(project, path, directory) : undefined;
+}
+
 function referenceQueryKey(uri: string, offset: number, includeDeclaration: boolean): string {
   return referenceSourceHash(JSON.stringify([uri, offset, includeDeclaration]));
 }
@@ -3443,6 +3517,7 @@ async function restoreReferenceResult(root: string, workspace: SemanticWorkspace
     || !current() || !supportsCurrentSources(proof)) return undefined;
   if (await captureReferenceEngineIdentity(referenceEngineInputs!) !== engineIdentity || !current()) return undefined;
   const snapshot = await captureReferenceInputSnapshot({ sourceRoots: proof.sourceRoots, scopedSourceRoots: proof.scopedSourceRoots,
+    excludeSourcePath: referenceSourceExclusion(project),
     includeFileStamps: proof.includeFileStamps, maxFileBytes: proof.scopedSourceRoots ? 16 * 1024 * 1024 : undefined,
     additionalFiles: proof.additionalFiles,
     context: proof.context, documents: documents.all().map((document) => ({ uri: document.uri, source: document.getText() })), shouldContinue: current });
@@ -3527,6 +3602,7 @@ function prepareReferenceWrite(root: string, workspace: SemanticWorkspace, uri: 
       if (await captureReferenceEngineIdentity(referenceEngineInputs!) !== engineIdentity || !semanticCurrent()) return;
       if (!await skippedCandidateEvidenceMatches(candidates.skipped, current)) return;
       const snapshot = await captureReferenceInputSnapshot({ sourceRoots, scopedSourceRoots,
+        excludeSourcePath: referenceSourceExclusion(project),
         includeFileStamps: Boolean(scopedSourceRoots), maxFileBytes: scopedSourceRoots ? 16 * 1024 * 1024 : undefined,
         additionalFiles, context, documents: buffers, shouldContinue: current });
       if (!snapshot || !semanticCurrent() || !referenceDependencyEvidenceMatches(snapshot, metadata, [])
@@ -3650,6 +3726,9 @@ function scheduleProgressiveReferenceRefresh(root: string): void {
 async function ripgrepCandidatePaths(project: ComposerProject, names: string[], executable: string,
   includeDependencies = false, minNameLength = 8, rootsOverride?: readonly string[], maxPaths?: number,
   wholeIdentifiers = false): Promise<(CandidatePaths & { complete: boolean }) | undefined> {
+  // The portable search uses the same matcher as the project inventory.
+  // ripgrep globs use different rules for extglobs and directory matches.
+  if (project.workspaceIndexExclusions) return undefined;
   if (!names.length || names.length > 16 || names.some((name) => name.length < minNameLength || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))) return undefined;
   const paths = rootsOverride ?? (includeDependencies ? allAutoloadPaths(project) : projectAutoloadPaths(project));
   if (!paths.length) return undefined;
@@ -4771,7 +4850,7 @@ async function hydratePreparedReferenceReceivers(workspace: SemanticWorkspace, r
 
 connection.onInitialize(async (params: InitializeParams): Promise<InitializeResult> => {
   clientDiagnosticLanguage = diagnosticLanguage(params.locale);
-  const initialization = params.initializationOptions as { cliDiagnostics?: boolean; trustedWorkspace?: boolean; phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
+  const initialization = params.initializationOptions as { cliDiagnostics?: boolean; trustedWorkspace?: boolean; phpVersion?: unknown; phpVersions?: unknown; indexingMode?: unknown; referenceMemoryBudgetMiB?: unknown; cacheDirectory?: unknown; indexLimits?: unknown; disabledDiagnosticCodes?: unknown; diagnosticSeverity?: unknown; workspaceIndexExclusions?: unknown; semanticProviders?: unknown; bundledSemanticProviders?: unknown; routeProviders?: unknown; bundledRouteProviders?: unknown; symfonyRouteProviders?: unknown; phpExtensionAvailability?: unknown; frameworkDocumentSnapshots?: unknown; testMode?: unknown; testPortableTypeSearch?: unknown; testPauseNextQueries?: unknown; experimentalReferenceClosure?: unknown; experimentalReferenceSourceOnly?: unknown; experimentalRipgrepCandidates?: unknown; testDisablePersistentReferences?: unknown; manualRenameProvider?: unknown; versionedDiagnostics?: unknown } | undefined;
   cliDiagnostics = initialization?.cliDiagnostics === true;
   cliDiagnosticIndex = undefined;
   trustedWorkspace = initialization?.trustedWorkspace === true;
@@ -4815,6 +4894,7 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
     return path ? { uri, path, physicalPath: await realpath(path).catch(() => undefined) } : undefined;
   }))).filter((location): location is { uri: string; path: string; physicalPath: string | undefined } => location !== undefined);
   workspaceFolderRoots = workspaceFolderLocations.map((location) => location.path);
+  setWorkspaceIndexExclusions(initialization?.workspaceIndexExclusions);
   workspaceRoots = [...workspaceFolderRoots];
   composerRootChecks.clear();
   detachedComposerSources.clear();
@@ -4836,9 +4916,13 @@ connection.onInitialize(async (params: InitializeParams): Promise<InitializeResu
     completionProvider: { triggerCharacters: ['>', ':', '(', ',', '$'], resolveProvider: true },
     hoverProvider: true,
     definitionProvider: true,
+    documentLinkProvider: { resolveProvider: false },
+    selectionRangeProvider: true,
     typeDefinitionProvider: true,
     implementationProvider: true,
     typeHierarchyProvider: true,
+    callHierarchyProvider: true,
+    codeLensProvider: { resolveProvider: false },
     semanticTokensProvider: { legend: { tokenTypes: [...PHP_SEMANTIC_TOKEN_TYPES], tokenModifiers: [...PHP_SEMANTIC_TOKEN_MODIFIERS] }, full: true },
     inlayHintProvider: true,
     referencesProvider: true,
@@ -4886,7 +4970,8 @@ connection.onInitialized(() => {
     connection.console.warn(outputMessage(clientDiagnosticLanguage, 'semanticWarmupFailed', error instanceof Error ? error.message : String(error)));
   }).finally(() => { if (testMode) connection.console.info('[test-startup-warmup-finished]'); });
   void connection.client.register(DidChangeWatchedFilesNotification.type, { watchers: [
-    { globPattern: '**/*.php' }, { globPattern: '**/*.{yaml,yml}' }, { globPattern: '**/composer.json' }, { globPattern: '**/composer.lock' },
+    { globPattern: '**/*.php' }, { globPattern: '**/.phpstorm.meta.php/**/*.php' }, { globPattern: '**/*.{yaml,yml}' },
+    { globPattern: '**/composer.json' }, { globPattern: '**/composer.lock' },
     { globPattern: '**/config/**/*.xml' }, { globPattern: '**/var/cache/dev/*DebugContainer.xml' },
   ] }).catch((error) => connection.console.warn(outputMessage(clientDiagnosticLanguage, 'watcherRegistrationFailed', error instanceof Error ? error.message : String(error))));
 });
@@ -5008,6 +5093,7 @@ connection.onRequest('phpCompanion/testReferenceInputs', async (params: { uri?: 
     else if (!isBuiltinDocumentUri(file.uri)) return unavailable('unmodeled-source');
   }
   const snapshot = await captureReferenceInputSnapshot({ sourceRoots: projectAutoloadPaths(project),
+    excludeSourcePath: referenceSourceExclusion(project),
     additionalFiles: [...metadata.map((read) => read.path), ...reads.map((read) => read.path)],
     context: JSON.stringify({ schema: 1, engine: semanticIndexCacheVersion(phpVersionForRoot(root)), engineIdentity, project, indexLimits,
       disabledExtensions: disabledExtensionsForRoot(root), loaded, attempted,
@@ -6342,6 +6428,22 @@ async function processWatchedFileChanges(changes: readonly { uri: string; type: 
   for (const change of changes) {
     const path = pathForUri(change.uri); if (!path) continue;
     const root = rootForUri(change.uri);
+    if (root && workspaceIndexExclusions.size && path.toLowerCase().endsWith('.php')
+      && !isPlannedSafeMovePath(path) && !affectsSymfonyContainerProvider(root, path) && !isSymfonyServiceConfig(root, path)) {
+      const project = await composerProjectForRoot(root);
+      if (project && isWorkspaceIndexPathExcluded(project, workspaceAliasPath(path))) {
+        const uri = indexedUriForPath(root, path);
+        if (!documents.get(change.uri) && !documents.get(uri)) {
+          const workspace = await semanticWorkspaces.get(`root:${root}`);
+          if (workspace?.source(uri) !== undefined) {
+            workspace?.remove(uri);
+            indexedUrisByRoot.get(root)?.delete(uri);
+            invalidateCandidates(uri);
+          }
+        }
+        continue;
+      }
+    }
     if (root && change.type === 2 && path.toLowerCase().endsWith('.php') && !isPlannedSafeMovePath(path)
       && !affectsSymfonyContainerProvider(root, path) && !isSymfonyServiceConfig(root, path)
       && await isUnchangedKnownClosedPhpFile(root, change.uri, path)) {
@@ -6393,6 +6495,7 @@ async function processWatchedFileChanges(changes: readonly { uri: string; type: 
   }
 }
 connection.onDidChangeWatchedFiles(({ changes }) => {
+  for (const change of changes) invalidatePhpStormMetadata(change.uri);
   pendingWatchedFileChanges += 1;
   const processing = watchedFileChanges.then(() => processWatchedFileChanges(changes))
     .finally(() => { pendingWatchedFileChanges -= 1; });
@@ -6582,6 +6685,7 @@ async function supersedeOpenPhysicalAliases(document: TextDocument, root: string
 documents.onDidOpen(({ document }) => trackOpenSourcePublication(document, async (published) => {
   openDocumentPathRevision += 1;
   if (document.languageId !== 'php') return;
+  invalidatePhpStormMetadata(document.uri);
   openPhysicalTopologyRevision += 1;
   const sequence = ++nextOpenContentSequence;
   openContentSequences.set(document.uri, sequence);
@@ -6647,6 +6751,7 @@ documents.onDidChangeContent(({ document }) => trackOpenSourcePublication(docume
   if (opening) openingContentVersions.delete(document.uri);
   const source = document.getText();
   const sourceChanged = documentSourcesByUri.get(document.uri) !== source;
+  if (sourceChanged) invalidatePhpStormMetadata(document.uri);
   documentSourcesByUri.set(document.uri, source);
   cancelReferencePrewarm(document.uri);
   const prewarmRevision = referencePrewarmRevisions.get(document.uri);
@@ -6734,6 +6839,7 @@ async function closeDocument(document: TextDocument): Promise<void> {
   const root = rootForUri(document.uri);
   const closingClassmapPath = pathForUri(document.uri);
   const project = root && closingClassmapPath ? await composerProjectForRoot(root) : undefined;
+  const excluded = project && closingClassmapPath && isWorkspaceIndexPathExcluded(project, workspaceAliasPath(closingClassmapPath));
   if (root && closingClassmapPath && project && [...project.classmap, ...project.files,
     ...project.dependencies.flatMap((dependency) => [...dependency.classmap, ...dependency.files])]
     .some((base) => pathWithin(base, closingClassmapPath))) invalidateTypeNameSearch(root);
@@ -6753,7 +6859,7 @@ async function closeDocument(document: TextDocument): Promise<void> {
     if (restored.kind === 'declaration') await refreshDoctrineDocument(root, remainingAlias.uri, remainingAlias.getText(), workspace);
     scheduleSymfonyContainerRefresh(root);
     invalidateCandidates(remainingAlias.uri);
-  } else if (workspace && root && (indexedUrisByRoot.get(root)?.has(document.uri)
+  } else if (workspace && root && !excluded && (indexedUrisByRoot.get(root)?.has(document.uri)
     || indexingMode !== 'off' && workspace.source(document.uri) !== undefined)) {
     const path = pathForUri(document.uri);
     try {
@@ -6779,7 +6885,10 @@ async function closeDocument(document: TextDocument): Promise<void> {
     } }
   } else {
     relatedFactsChanged = workspace?.source(document.uri) !== undefined;
-    if (root) retainedClosedDocumentsByRoot.get(root)?.delete(document.uri);
+    if (root) {
+      retainedClosedDocumentsByRoot.get(root)?.delete(document.uri);
+      if (excluded) indexedUrisByRoot.get(root)?.delete(document.uri);
+    }
     workspace?.remove(document.uri);
     if (workspace && root) {
       interopContextsByRoot.get(root)?.delete(document.uri); removeDoctrineDocument(root, document.uri, workspace); scheduleSymfonyContainerRefresh(root);
@@ -6788,7 +6897,7 @@ async function closeDocument(document: TextDocument): Promise<void> {
   if (root && workspace) {
     const hadOpenCompact = compactFunctionDocumentUris.delete(document.uri);
     const functionPath = pathForUri(document.uri);
-    const diskFunctionSource = functionPath ? await readFile(functionPath, 'utf8').catch(() => undefined) : undefined;
+    const diskFunctionSource = functionPath && !excluded ? await readFile(functionPath, 'utf8').catch(() => undefined) : undefined;
     if (hadOpenCompact || diskFunctionSource && mayDeclareCompactFunction(diskFunctionSource)) {
       const scopes = [...(interopContextsByRoot.get(root)?.keys() ?? [])].flatMap((uri) => {
         if (uri === document.uri) return [];
@@ -6813,6 +6922,7 @@ async function closeDocument(document: TextDocument): Promise<void> {
 
 documents.onDidClose(({ document }) => {
   openDocumentPathRevision += 1;
+  invalidatePhpStormMetadata(document.uri);
   const root = rootForUri(document.uri);
   const closing = closeDocument(document);
   if (!root) { void closing.catch((error: unknown) => connection.console.warn(String(error))); return; }
@@ -8507,6 +8617,84 @@ connection.onDefinition(async ({ textDocument, position }, token) => {
   } finally { connection.console.info(`[definition:${id}] end elapsedMs=${Date.now() - started}`); }
 });
 
+connection.onDocumentLinks(async ({ textDocument }, token): Promise<DocumentLink[]> => {
+  const document = documents.get(textDocument.uri);
+  const path = document?.languageId === 'php' && pathForUri(document.uri);
+  if (!document || !path || token.isCancellationRequested) return [];
+  const version = document.version;
+  const source = document.getText();
+  if (source.length > indexLimits.maxFileSizeBytes || !phpIncludeKeyword.test(source)) return [];
+  const syntax = await parser();
+  if (!currentQueryDocument(document, token, version)) return [];
+  const tree = syntax.parseTree(source, undefined, document.uri);
+  const candidates: Array<{ path: string; range: Range }> = [];
+  try {
+    const root = tree.rootNode;
+    for (const include of root.descendantsOfType(phpIncludeExpressions)) {
+      if (include.hasError) continue;
+      const target = staticIncludePath(source, path, root, include);
+      const literal = target && include.descendantsOfType('string').at(-1);
+      if (!target || !literal || literal.endIndex <= literal.startIndex + 2) continue;
+      candidates.push({ path: target, range: { start: document.positionAt(literal.startIndex + 1),
+        end: document.positionAt(literal.endIndex - 1) } });
+    }
+  } finally { tree.delete(); }
+
+  const resolved = new Map<string, boolean>();
+  const links: DocumentLink[] = [];
+  for (let offset = 0; offset < candidates.length; offset += 8) {
+    if (!currentQueryDocument(document, token, version)) return [];
+    const batch = candidates.slice(offset, offset + 8);
+    const paths = new Set(batch.map(candidate => candidate.path).filter(target => !resolved.has(target)));
+    await Promise.all([...paths].map(async target => {
+      resolved.set(target, Boolean((await stat(target).catch(() => undefined))?.isFile()));
+    }));
+    for (const candidate of batch) if (resolved.get(candidate.path)) {
+      links.push({ range: candidate.range, target: pathToFileURL(candidate.path).toString() });
+    }
+  }
+  return currentQueryDocument(document, token, version) ? links : [];
+});
+
+connection.onSelectionRanges(async ({ textDocument, positions }, token): Promise<SelectionRange[] | null> => {
+  const document = documents.get(textDocument.uri);
+  if (!document || document.languageId !== 'php' || token.isCancellationRequested) return null;
+  const version = document.version;
+  const source = document.getText();
+  if (source.length > indexLimits.maxFileSizeBytes) return null;
+  const syntax = await parser();
+  if (!currentQueryDocument(document, token, version)) return null;
+  const tree = syntax.parseTree(source, undefined, document.uri);
+  try {
+    const root = tree.rootNode;
+    const selections: SelectionRange[] = [];
+    for (const [index, position] of positions.entries()) {
+      if (index && index % 128 === 0) {
+        await yieldToEventLoop();
+        if (!currentQueryDocument(document, token, version)) return null;
+      }
+      const offset = document.offsetAt(position);
+      const ranges: Range[] = [];
+      let start = offset, end = offset;
+      let depth = 0;
+      for (let node: PhpSyntaxNode | null = root.descendantForIndex(offset); node && depth < 256; node = node.parent, depth++) {
+        if (node.isMissing || node.startIndex > start || node.endIndex < end
+          || (node.startIndex === start && node.endIndex === end)) continue;
+        start = node.startIndex;
+        end = node.endIndex;
+        ranges.push({ start: document.positionAt(start), end: document.positionAt(end) });
+      }
+      if (start !== 0 || end !== source.length) {
+        ranges.push({ start: document.positionAt(0), end: document.positionAt(source.length) });
+      }
+      let selection: SelectionRange | undefined;
+      for (const range of ranges.reverse()) selection = { range, ...(selection ? { parent: selection } : {}) };
+      selections.push(selection ?? { range: { start: position, end: position } });
+    }
+    return selections;
+  } finally { tree.delete(); }
+});
+
 connection.onTypeDefinition(async ({ textDocument, position }, token) => {
   const document = documents.get(textDocument.uri); if (!document || token.isCancellationRequested) return [];
   const queryVersion = document.version;
@@ -8514,6 +8702,7 @@ connection.onTypeDefinition(async ({ textDocument, position }, token) => {
   if (!currentQueryDocument(document, token, queryVersion)) return [];
   const offset = document.offsetAt(position), root = rootForUri(document.uri);
   if (root && document.languageId === 'php') {
+    refreshStaleOpenFunctionSourceAt(workspace, document.uri, offset);
     refreshStaleOpenTypeSourceAt(workspace, document.uri, offset,
       workspace.typeDefinitionOwnerTypeNamesAt(document.uri, offset));
     if (!currentQueryDocument(document, token, queryVersion)) return [];
@@ -8533,6 +8722,34 @@ connection.onTypeDefinition(async ({ textDocument, position }, token) => {
     const openTarget = documents.get(location.uri); const source = openTarget?.getText() ?? workspace.source(location.uri);
     const target = openTarget ?? (source === undefined ? undefined : TextDocument.create(location.uri, 'php', 0, source));
     return target ? [{ uri: location.uri, range: { start: target.positionAt(location.start), end: target.positionAt(location.end) } }] : [];
+  });
+});
+
+connection.onCodeLens(async ({ textDocument }, token): Promise<CodeLens[]> => {
+  const document = documents.get(textDocument.uri);
+  if (!document || document.languageId !== 'php' || token.isCancellationRequested) return [];
+  const version = document.version;
+  const current = (): boolean => currentQueryDocument(document, token, version);
+  const workspace = await semanticForOpenQuery(document, token);
+  if (!workspace || !current()) return [];
+  const root = rootForUri(document.uri);
+  if (root && indexingMode !== 'off') {
+    const seen = new Set<string>();
+    let frontier = workspace.inheritedMethodDependencies(document.uri);
+    for (let depth = 0; depth < 8 && frontier.length && current(); depth++) {
+      const names = [...new Set(frontier)].filter(name => !seen.has(name.toLowerCase()));
+      for (let index = 0; index < names.length && current(); index += 16) {
+        await hydrateCanonicalTypes(workspace, root, names.slice(index, index + 16), true);
+      }
+      for (const name of names) seen.add(name.toLowerCase());
+      frontier = names.flatMap(name => workspace.directDeclarationDependencies(name));
+    }
+  }
+  if (!current()) return [];
+  const title = protocolMessage(clientDiagnosticLanguage, 'inheritedMethodLens');
+  return workspace.inheritedMethodLenses(document.uri).map(method => {
+    const start = document.positionAt(method.start), end = document.positionAt(method.end);
+    return { range: { start, end }, command: { title, command: 'phpCompanion.showInheritedMethod', arguments: [document.uri, version, start] } };
   });
 });
 
@@ -8601,6 +8818,114 @@ connection.languages.typeHierarchy.onSubtypes(async ({ item }, token) => {
   if (token.isCancellationRequested) return null;
   return workspace.directSubtypes(fqcn).flatMap((type) => hierarchyItem(workspace, type) ?? []);
 });
+
+function callHierarchyItem(workspace: SemanticWorkspace, symbol: CallHierarchySymbol): CallHierarchyItem | undefined {
+  const source = workspace.source(symbol.uri);
+  if (source === undefined || !symbol.uri.startsWith('file:')) return undefined;
+  const open = documents.get(symbol.uri);
+  if (open && open.getText() !== source) return undefined;
+  const document = open ?? TextDocument.create(symbol.uri, 'php', 0, source);
+  const range = (start: number, end: number): Range => ({ start: document.positionAt(start), end: document.positionAt(end) });
+  return { uri: symbol.uri, name: symbol.name, detail: symbol.fqcn,
+    kind: symbol.kind === 'method' ? SymbolKind.Method : SymbolKind.Function,
+    range: range(symbol.declarationStart, symbol.declarationEnd), selectionRange: range(symbol.start, symbol.end),
+    data: { start: symbol.start, fingerprint: callHierarchyFingerprint(source, symbol) } };
+}
+
+function callHierarchyFingerprint(source: string, symbol: CallHierarchySymbol): string {
+  return createHash('sha256').update(symbol.fqcn).update('\0')
+    .update(source.slice(symbol.declarationStart, symbol.declarationEnd)).digest('hex');
+}
+
+async function hydrateHierarchyTarget(workspace: SemanticWorkspace, root: string, uri: string, offset: number,
+  cancelled: () => boolean): Promise<void> {
+  if (!await hydrateQueryFunctionDependencies(workspace, root, uri, offset, cancelled)) return;
+  await hydrateMemberOwnerChain(workspace, root, () => workspace.memberOwnerTypeNamesAt(uri, offset),
+    () => Boolean(workspace.callHierarchySymbolAt(uri, offset)), cancelled);
+}
+
+connection.languages.callHierarchy.onPrepare(async ({ textDocument, position }, token) => {
+  const document = documents.get(textDocument.uri);
+  if (!document || document.languageId !== 'php' || token.isCancellationRequested) return null;
+  const version = document.version;
+  const cancelled = (): boolean => !currentQueryDocument(document, token, version);
+  const workspace = await semanticForOpenQuery(document, token);
+  if (!workspace || cancelled()) return null;
+  const offset = document.offsetAt(position);
+  let symbol = workspace.callHierarchySymbolAt(document.uri, offset);
+  const root = rootForUri(document.uri);
+  if (!symbol && root && indexingMode !== 'off') {
+    await hydrateHierarchyTarget(workspace, root, document.uri, offset, cancelled);
+    symbol = workspace.callHierarchySymbolAt(document.uri, offset);
+  }
+  const item = symbol && !cancelled() && callHierarchyItem(workspace, symbol);
+  return item ? [item] : null;
+});
+
+async function expandCallHierarchy(item: CallHierarchyItem, incoming: boolean, token: CancellationToken):
+  Promise<Array<{ item: CallHierarchyItem; ranges: Range[] }>> {
+  if (!await waitForWatchedFileChanges(token) || !await waitForOpenSourcePublications(token)) return [];
+  const workspace = await semanticForUri(item.uri);
+  const data = item.data as { start?: unknown; fingerprint?: unknown } | undefined;
+  if (typeof data?.start !== 'number' || !Number.isSafeInteger(data.start)) return [];
+  const symbol = workspace.callHierarchySymbolAt(item.uri, data.start);
+  const source = workspace.source(item.uri);
+  if (!symbol || symbol.uri !== item.uri || symbol.start !== data.start || source === undefined
+    || data.fingerprint !== callHierarchyFingerprint(source, symbol)) return [];
+  const root = rootForUri(item.uri);
+  const open = documents.get(item.uri);
+  const version = open?.version;
+  const epoch = root ? projectEpochs.get(root) ?? 0 : undefined;
+  const cancelled = (): boolean => token.isCancellationRequested || open !== documents.get(item.uri)
+    || open?.version !== version || root !== undefined && (projectEpochs.get(root) ?? 0) !== epoch;
+  if (incoming && root) {
+    const names = new Set([symbol.name.toLowerCase()]);
+    if (indexingMode === 'off' || !await scanNamedCandidates(workspace, root, names, cancelled, 2, 'symbol', false, true)) {
+      if (cancelled()) return [];
+      throw incompleteNavigation('callHierarchyIncomplete');
+    }
+  }
+  const groups = new Map<string, { item: CallHierarchyItem; ranges: Range[] }>();
+  const same = (candidate: CallHierarchySymbol): boolean => candidate.uri === symbol.uri && candidate.start === symbol.start;
+  // Hydrating a receiver can refresh semantic facts. Snapshot the bounded set of
+  // source locations first so refreshing the workspace cannot extend this walk.
+  const sites = [];
+  for (const candidate of workspace.callHierarchySites(symbol, incoming)) {
+    if (sites.length === 4_096) throw incompleteNavigation('callHierarchyIncomplete');
+    sites.push(candidate);
+  }
+  for (const [index, { caller, site }] of sites.entries()) {
+    if (index % 32 === 0) await yieldToEventLoop();
+    if (cancelled()) return [];
+    let target = workspace.callHierarchySymbolAt(site.uri, site.start);
+    if (!target && root && indexingMode !== 'off') {
+      await hydrateHierarchyTarget(workspace, root, site.uri, site.start, cancelled);
+      target = workspace.callHierarchySymbolAt(site.uri, site.start);
+    }
+    if (!target || incoming && !same(target)) continue;
+    const related = incoming ? caller : target;
+    const key = JSON.stringify([related.uri, related.start]);
+    let group = groups.get(key);
+    if (!group) {
+      const node = callHierarchyItem(workspace, related);
+      if (!node) continue;
+      group = { item: node, ranges: [] };
+      groups.set(key, group);
+    }
+    const siteSource = workspace.source(site.uri);
+    const siteOpen = documents.get(site.uri);
+    if (siteSource === undefined || siteOpen && siteOpen.getText() !== siteSource) continue;
+    const document = siteOpen ?? TextDocument.create(site.uri, 'php', 0, siteSource);
+    group.ranges.push({ start: document.positionAt(site.start), end: document.positionAt(site.end) });
+  }
+  return cancelled() ? [] : [...groups.values()].filter(group => group.ranges.length > 0);
+}
+
+connection.languages.callHierarchy.onIncomingCalls(async ({ item }, token) =>
+  (await expandCallHierarchy(item, true, token)).map(group => ({ from: group.item, fromRanges: group.ranges })));
+
+connection.languages.callHierarchy.onOutgoingCalls(async ({ item }, token) =>
+  (await expandCallHierarchy(item, false, token)).map(group => ({ to: group.item, fromRanges: group.ranges })));
 
 let querySequence = 0;
 function incompleteNavigation(reason: ProtocolMessageKey): ResponseError<{ kind: 'sophp.navigationIncomplete'; status: string }> {
@@ -9421,8 +9746,9 @@ connection.onCodeAction(async (params, token) => {
   const queryVersion = document.version;
   const targetPhpVersion = phpVersionForUri(document.uri);
   const actions: CodeAction[] = [];
+  const invokedQuickFix = context.triggerKind !== 2 && (!context.only || context.only.some(kind => CodeActionKind.QuickFix.startsWith(kind)));
   const localWorkspace = await semanticForUri(document.uri);
-  if (context.triggerKind !== 2 && (!context.only || context.only.some(kind => CodeActionKind.QuickFix.startsWith(kind)))) {
+  if (invokedQuickFix) {
     for (const diagnostic of context.diagnostics) {
       if (diagnostic.source !== 'SoPHP' || !typeMismatchCodes.has(String(diagnostic.code))) continue;
       const title = codeActionTitle(clientDiagnosticLanguage, 'explainTypeDiagnostic');
@@ -9436,8 +9762,7 @@ connection.onCodeAction(async (params, token) => {
   const diagnostic = context.diagnostics.find((item) => item.code === 'php.namespace.psr4');
   const expected = (diagnostic?.data as { expectedNamespace?: unknown } | undefined)?.expectedNamespace;
   const source = document.getText();
-  if (context.triggerKind !== 2 && Number(targetPhpVersion) >= 8.1 && /\bmatch\b/i.test(source)
-    && (!context.only || context.only.some(kind => CodeActionKind.QuickFix.startsWith(kind)))) {
+  if (invokedQuickFix && Number(targetPhpVersion) >= 8.1 && /\bmatch\b/i.test(source)) {
     const root = rootForUri(document.uri);
     const match = await enumMatchEdit(await parser(), localWorkspace, document.uri, source, document.offsetAt(range.start),
       async name => { if (root) await hydrateCanonicalTypes(localWorkspace, root, [name], true); });
@@ -9447,6 +9772,41 @@ connection.onCodeAction(async (params, token) => {
       actions.push({ title, kind: CodeActionKind.QuickFix, edit: { documentChanges: [{
         textDocument: { uri: document.uri, version: queryVersion }, edits: [{ range: { start: at, end: at }, newText: match.text }],
       }] }, command: { title, command: 'phpCompanion.selectMatchExpression', arguments: [document.uri, match.cursor] } });
+    }
+  }
+  if (invokedQuickFix) {
+    const at = document.offsetAt(range.start);
+    const methodDiagnostic = context.diagnostics.find(item => item.code === 'php.member.unresolved'
+      && document.offsetAt(item.range.start) <= at && at <= document.offsetAt(item.range.end));
+    if (methodDiagnostic || /\$this\s*->\s*[A-Za-z0-9_]*$/u.test(source.slice(Math.max(0, at - 128), at))) {
+      const target = methodDiagnostic ? document.offsetAt(methodDiagnostic.range.start) : at;
+      const path = pathForUri(document.uri);
+      if (path && !path.split(sep).some(part => part.toLowerCase() === 'vendor')) {
+        const root = rootForUri(document.uri);
+        const cancelled = (): boolean => !currentQueryDocument(document, token, queryVersion);
+        if (root && indexingMode !== 'off') await hydrateMemberOwnerChain(localWorkspace, root,
+          () => localWorkspace.memberOwnerTypeNamesAt(document.uri, target), () => false, cancelled);
+        const edit = cancelled() ? undefined : localWorkspace.missingThisMethod(document.uri, target, Number(targetPhpVersion) >= 8);
+        if (edit) {
+          const newline = source.includes('\r\n') ? '\r\n' : '\n';
+          const classLineStart = source.lastIndexOf('\n', edit.classStart - 1) + 1;
+          const classIndent = /^[\t ]*/u.exec(source.slice(classLineStart))![0];
+          const lineStart = source.lastIndexOf('\n', edit.insertOffset - 1) + 1;
+          const ownLine = /^[\t ]*$/u.test(source.slice(lineStart, edit.insertOffset));
+          const insertion = ownLine ? lineStart : edit.insertOffset;
+          const indent = classIndent + '    ';
+          const stub = "throw new \\LogicException('Not implemented');";
+          const header = `${ownLine ? newline : newline + newline}${indent}private function ${edit.name}(${edit.parameters.join(', ')})${newline}${indent}{${newline}${indent}    `;
+          const newText = `${header}${stub}${newline}${indent}}${newline}${ownLine ? '' : classIndent}`;
+          const position = document.positionAt(insertion);
+          const title = codeActionTitle(clientDiagnosticLanguage, 'generateMissingMethod', edit.name);
+          actions.push({ title, kind: CodeActionKind.QuickFix, ...(methodDiagnostic ? { diagnostics: [methodDiagnostic] } : {}),
+            edit: { documentChanges: [{ textDocument: { uri: document.uri, version: queryVersion },
+              edits: [{ range: { start: position, end: position }, newText }] }] },
+            command: { title, command: 'phpCompanion.selectGeneratedMethodBody', arguments: [document.uri, insertion + header.length, stub] },
+          });
+        }
+      }
     }
   }
   if (diagnostic && typeof expected === 'string') {
@@ -9776,6 +10136,7 @@ connection.onShutdown(async () => {
   (await parserPromise)?.dispose();
   parserPromise = undefined;
   semanticWorkspaces.clear();
+  phpStormMetadataLoads.clear();
   pendingDocumentClosesByRoot.clear();
   retainedClosedDocumentsByRoot.clear();
   externalSymfonyEventsByRoot.clear();

@@ -1,15 +1,16 @@
-import { execFile, spawn } from 'node:child_process';
-import { realpath, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 import { CancellationTokenSource, createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node.js';
 import { probePhpRuntime } from '@php-companion/runtime-probe';
 import { findComposerRoot, loadComposerProject } from '../composer/project.js';
 import { phpRuntimePayload } from '../extension/phpRuntimePayload.js';
 import { resolvePhpVersion } from '../php-version/resolver.js';
 import { SUPPORTED_PHP_VERSIONS, type PhpVersion, type PhpVersionSetting } from '../php-version/types.js';
-import { type TestProject, testPhpExecutable } from '../testing/projectTests.js';
+import { resolveProjectRuntime } from '../php-version/projectRuntime.js';
+import { analysePhpStan, projectPhpStanExecutable } from '../editor/phpStanCore.js';
 import { readPhpInputs, type PhpInput } from './phpInputs.js';
 import { gitInputs } from './gitInputs.js';
 import { readCliSettings } from './settings.js';
@@ -38,7 +39,6 @@ export interface FileReport {
   calls?: ResolvedCall[];
 }
 
-const exec = promisify(execFile);
 const severityLabels: Record<number, string> = { 1: 'error', 2: 'warning', 3: 'information', 4: 'hint' };
 const help = `Usage: sophp diagnose [--json] [--workspace DIR] [--settings FILE] [--phpstan] (FILE... | --changed | --staged)
 
@@ -63,20 +63,14 @@ async function runPhpStan(root: string, files: FileReport[], version: PhpVersion
   }
   const global: string[] = [];
   for (const [cwd, group] of groups) {
-    const executable = join(cwd, 'vendor', 'bin', 'phpstan');
-    if (!(await stat(executable).catch(() => undefined))?.isFile()) throw new Error(`PHPStan is not installed in ${cwd}.`);
-    const project: Pick<TestProject, 'root'> = { root: cwd };
-    const php = await testPhpExecutable(project, version, configuredPhp);
-    const args = [executable, 'analyse', '--no-progress', '--no-ansi', '--error-format=json', '--', ...group.map(item => item.file)];
-    const stdout = (await exec(php, args, { cwd, signal, timeout: 120_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }).catch(
-      (error: NodeJS.ErrnoException & { stdout?: string; stderr?: string }) => {
-        if (!error.stdout || Number(error.code) !== 1) throw error;
-        return { stdout: error.stdout, stderr: error.stderr };
-      })).stdout;
-    const report = JSON.parse(stdout) as { errors?: string[]; files?: Record<string, { messages: { message: string; line?: number; identifier?: string }[] }> };
-    global.push(...(report.errors ?? []));
-    for (const file of group) for (const message of report.files?.[file.file]?.messages ?? []) {
-      const position = { line: Math.max(0, (message.line ?? 1) - 1), character: 0 };
+    const composer = await loadComposerProject(cwd);
+    const executable = await projectPhpStanExecutable(cwd, composer?.binDirectory);
+    if (!executable) throw new Error(`PHPStan is not installed in ${cwd}.`);
+    const { executable: php } = await resolveProjectRuntime(cwd, version, configuredPhp, composer);
+    const report = await analysePhpStan(cwd, php.path, executable, group.map(item => item.file), signal);
+    global.push(...report.errors);
+    for (const file of group) for (const message of report.files.get(file.file) ?? []) {
+      const position = { line: message.line, character: 0 };
       file.diagnostics.push({ source: 'PHPStan', code: message.identifier, message: message.message, severity: 1,
         range: { start: position, end: position } });
     }
@@ -165,7 +159,8 @@ export async function diagnoseInputs(root: string, documents: readonly PhpInput[
     await connection.sendRequest('initialize', {
       processId: process.pid, rootUri, capabilities: {}, workspaceFolders: [{ uri: rootUri, name: root }],
       initializationOptions: {
-        cliDiagnostics: true, phpVersion: projects[0]!.version, phpVersions: projects.map(project => ({ uri: project.uri, version: project.version })),
+        cliDiagnostics: true, workspaceIndexExclusions: [{ uri: rootUri, patterns: setting<string[]>('files.exclude') ?? [] }],
+        phpVersion: projects[0]!.version, phpVersions: projects.map(project => ({ uri: project.uri, version: project.version })),
         phpExtensionAvailability: projects, indexingMode: options.compareCalls ? 'experimental' : options.noIndex ? 'off' : setting('indexing.mode') ?? 'experimental',
         indexLimits: { maxFiles: setting('indexing.maxFiles') ?? 10_000,
           maxFileSizeBytes: (setting<number>('indexing.maxFileSizeKb') ?? 512) * 1024,

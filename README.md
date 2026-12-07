@@ -15,7 +15,9 @@ The language server is enabled by default. If Intelephense is already installed,
 ### Edit and navigate PHP
 
 - Complete classes, types, functions, and members from the current file, Composer autoload mappings, and installed dependencies. Hover, signature help, and inlay hints use the inferred types.
-- Go to definitions and implementations, find references, browse type hierarchies, and follow PHP Manual links for built-in definitions.
+- Go to definitions and implementations, find references, browse type hierarchies, and follow PHP Manual links for built-in definitions. Use **Show Call Hierarchy** for statically resolved calls between named PHP functions and methods. **Go to Type Definition** follows the declared return type of named PHP calls.
+- Use Quick Fix on a missing `$this->method(...)` call to generate a private method in the current class and select its body placeholder.
+- Open a proven static PHP include from its editor link. **Expand Selection** and **Shrink Selection** follow PHP syntax, including array elements and call arguments in mixed templates.
 - Check syntax, PHP version compatibility, PSR-4 names, imports, inheritance, member access, and supported argument, return, and property types.
 - Create PSR-4 classes, interfaces, traits, enums, and PHPUnit test files from the Explorer. Import unresolved classes and preview cleanup for existing imports.
 - Use F2 to rename supported declarations and their proven references. Review the preview before applying a rename or a file move.
@@ -27,6 +29,8 @@ The server reads Composer metadata statically. Analysis follows the configured P
 Run `sophp diagnose --changed` for working-tree changes or `sophp diagnose --staged` for changed PHP blobs in the index. Both accept `--json`. **Preview Shared Core Upgrade Impact** or `sophp core-impact --old DIR --new DIR --site DIR --json` compares public methods and locates statically resolved site calls affected by removals, parameter renames and new required parameters.
 
 Use **Verify PHP Changes** or `sophp check --changed` to check formatting, syntax, and diagnostics together. Use `--staged` to check exactly the selected PHP blobs from the Git index, or add `--test` to `--changed` to run the affected projects’ installed tests. From Quick Fix on an argument, return, or property type mismatch, choose **Explain This Diagnostic** to inspect the types, jump to available declarations, or copy the explanation as Markdown.
+
+For existing projects, use `sophp check --write-baseline sophp-baseline.json` to record existing semantic diagnostics and `sophp check --staged --baseline sophp-baseline.json` to report them separately from new findings. In Test Explorer, **Run with Coverage** shows per-file and line coverage with the project's installed PHPUnit/Pest and coverage driver.
 
 **Compare PHP Version Compatibility** checks the current buffer or Git changes against two explicit PHP versions. **Preview Composer Dependency Changes** compares the lock file and matching manifest from HEAD and the working tree or index. Both are also available through `sophp compatibility` and `sophp composer-changes`. [Project checks and reports](docs/php-language-toolchain/php-testing.md#project-checks-and-reports)
 
@@ -43,6 +47,12 @@ Select PHP with `SoPHP: Select PHP Version` or set the target and executable in 
 ```
 
 On-demand indexing is the default. The progressive mode prepares reference data in the background. When a search cannot establish complete results, SoPHP shows the reason in the status bar and records the details in its output channel.
+
+Set workspace-relative glob patterns in `phpCompanion.files.exclude` to omit generated paths from disk indexing and candidate search. Excluded files retain language features while open, and Composer dependencies remain available. For navigation from overriding or implementing methods, enable `phpCompanion.codeLens.inheritedMethods`.
+
+SoPHP reads PhpStorm return-type metadata from the project root's `.phpstorm.meta.php` file or the PHP files in a root directory with that name, including its subdirectories. Use `override(\App\Factory::get(), map(['service' => \App\Service::class]))` in the `PHPSTORM_META` namespace to enable member completion for named method calls with a single positional string literal. The same mapping works with `override(\App\factory(), map([...]))` for resolved factory functions with broad or unspecified native return types. The language server parses these files as data.
+
+For factory functions, the selector can be a zero-based parameter position. `override(\App\factory(1), map(['service' => \App\Service::class]))` matches `factory($scope, 'service')`. Function mappings apply to positional calls with a string literal at the selected position.
 
 SoPHP checks PHP syntax with the CLI that matches each project's target version, including in mixed-version workspaces. It checks saved files by default. Set `php.validate.run` to `onType` for live CLI checks. If no matching CLI is available, configure `phpCompanion.phpExecutablePath` for the project. SoPHP's language-server diagnostics remain available independently. An explicit `php.validate.enable: true` switches back to the VS Code built-in validator, and an explicit `false` turns off CLI syntax checks.
 
@@ -63,6 +73,18 @@ SoPHP 提供自研 PHP Language Server、类型系统以及轻量、按需的 Ph
 在 VS Code 中开发 PHP 项目时，推荐通过 SoPHP Dev Pack（SoPHP 开发套件）一起安装 SoPHP、SoPHP Symfony、TwigPlus、格式化器和调试工具。套件默认启用 SoPHP 语言服务器，PHPUnit/Pest 可从 VS Code「测试」面板或 `sophp test` 运行。[在 VS Code Marketplace 获取 SoPHP Dev Pack](https://marketplace.visualstudio.com/items?itemName=sohophp.php-companion-open-source-pack)
 
 **查看当前 PHP 文件的解析环境**显示目标 PHP 版本及来源、语法检查器、Composer 根目录和光标处 F12 的定义路径及匹配的自动加载映射。**源码与测试一键切换**（`Ctrl+Alt+T`，macOS 为 `Cmd+Alt+T`）读取 Composer 开发映射和 PHPUnit 测试目录。PHP 8.1 及以上项目可在枚举 `match` 上按 `Ctrl+.` 补齐分支，首个 `null` 会被选中，直接输入即可替换。
+
+在函数或方法上打开「显示调用层级」，可查看静态解析的调用者与被调用者。在当前类缺失的 `$this->method(...)` 调用上按 `Ctrl+.`，可生成私有方法并选中方法体中的占位代码。测试面板的「运行并查看覆盖率」读取项目 PHPUnit/Pest 和覆盖率驱动产生的文件及行覆盖率。
+
+静态 `include/require` 路径可在编辑器中直接打开。对具名函数调用使用「转到类型定义」可查看可定位的返回类型声明。「扩大选区」与「缩小选区」支持 PHP 数组元素、调用参数和 PHP/HTML 混合模板。
+
+在 `phpCompanion.files.exclude` 中设置相对工作区目录的 Glob，例如 `["**/generated/**"]`，可从项目磁盘索引和候选搜索中排除生成目录。打开的文件仍有语言服务，Composer 依赖仍可解析。启用 `phpCompanion.codeLens.inheritedMethods` 后，可直接从覆盖或实现的方法跳到父类和接口声明。
+
+SoPHP 静态读取项目根的 `.phpstorm.meta.php` 文件，或同名目录及其子目录中的 `*.php` 文件。在 `PHPSTORM_META` 命名空间中编写 `override(\App\Factory::get(), map(['service' => \App\Service::class]))` 后，传入单个位置字符串字面量的具名方法调用可获得返回对象的成员补全。使用 `override(\App\factory(), map([...]))` 可为已解析且原生返回类型宽泛或未声明的工厂函数提供同样的补全。
+
+工厂函数的参数位置从 0 开始计数。`override(\App\factory(1), map(['service' => \App\Service::class]))` 可匹配 `factory($scope, 'service')` 的第二个实参。规则适用于位置调用，所选实参需为字符串字面量。
+
+使用 `sophp check --write-baseline sophp-baseline.json` 记录旧项目已有的语义诊断，再用 `sophp check --staged --baseline sophp-baseline.json` 区分已有与新增问题。
 
 `sophp diagnose --changed` 检查工作树中有改动及未跟踪的 PHP 文件，`--staged` 检查暂存区中的改动文件内容，两者均支持 `--json`。项目配置和外部依赖沿用工作区。**预览共享核心升级对本站的影响**可依次选择旧核心、新核心和子站目录，也可运行 `sophp core-impact --old DIR --new DIR --site DIR --json`。报告列出公开方法变更、可定位的调用文件和行号、未解析调用数及跳过的文件；扫描跳过符号链接和 `vendor`、`node_modules`、`.git` 目录。
 

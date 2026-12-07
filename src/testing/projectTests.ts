@@ -5,10 +5,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { StringDecoder } from 'node:string_decoder';
 import { PhpSyntaxParser } from '@php-companion/parser';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import { findComposerRoot, loadComposerProject } from '../composer/project.js';
-import { discoverPhpExecutables } from '../php-version/executables.js';
-import { resolvePhpVersion } from '../php-version/resolver.js';
-import { SUPPORTED_PHP_VERSIONS, type PhpVersionSetting } from '../php-version/types.js';
+import { findComposerRoot, loadComposerBinDirectory } from '../composer/project.js';
+import { resolveProjectRuntime } from '../php-version/projectRuntime.js';
+import type { PhpVersionSetting } from '../php-version/types.js';
+import { comparisonKey, parseTestComparisons, type AssertionComparison } from './comparisonReport.js';
 
 export type TestFramework = 'phpunit' | 'pest';
 export interface TestProject {
@@ -27,9 +27,15 @@ export interface TestCaseResult {
   outcome: 'passed' | 'failed' | 'skipped' | 'errored';
   message?: string;
   failureLocation?: { file: string; line: number };
+  comparison?: AssertionComparison;
 }
-export interface TestRunResult { exitCode: number; cases: TestCaseResult[]; report: boolean; cancelled: boolean }
+export interface CoveredFile { file: string; lines: Map<number, number> }
+export interface TestRunResult {
+  exitCode: number; cases: TestCaseResult[]; report: boolean; cancelled: boolean;
+  coverage?: CoveredFile[];
+}
 export interface TestDeclaration { file: string; name: string; className?: string; line?: number; pest?: boolean }
+export interface TestDataset { name: string; label: string; filter: string }
 
 async function isFile(path: string): Promise<boolean> {
   return (await stat(path).catch((error: NodeJS.ErrnoException) => {
@@ -47,6 +53,7 @@ export async function findTestProject(start: string, boundary: string, selected?
   const info = await stat(start);
   if (!within(boundary, start)) return;
   const composer = await findComposerRoot(start, boundary);
+  const binDirectory = composer && !executable ? await loadComposerBinDirectory(composer) : undefined;
   const runnerName = executable && /^pest(?:\.|$)/iu.test(basename(executable)) ? 'pest' : 'phpunit';
   let directory = composer ?? (info.isDirectory() ? start : dirname(start));
   for (;;) {
@@ -62,7 +69,8 @@ export async function findTestProject(start: string, boundary: string, selected?
     }
     if (configured && !await isFile(configured)) throw new Error(`Test configuration not found: ${configured}`);
     for (const framework of chosen) {
-      const candidate = resolve(directory, executable ?? join('vendor', 'bin', framework));
+      const candidate = executable ? resolve(directory, executable)
+        : join(binDirectory ?? join(directory, 'vendor', 'bin'), framework);
       if (await isFile(candidate)) return { root: directory, framework, executable: candidate, config: configFile };
     }
     if (executable) throw new Error(`Test runner not found: ${executable}`);
@@ -72,19 +80,7 @@ export async function findTestProject(start: string, boundary: string, selected?
 }
 
 export async function testPhpExecutable(project: Pick<TestProject, 'root'>, setting: PhpVersionSetting, configured?: string): Promise<string> {
-  if (setting !== 'auto' && !SUPPORTED_PHP_VERSIONS.includes(setting)) throw new Error('Invalid phpCompanion.phpVersion.');
-  const path = configured && (configured.includes('/') || configured.includes('\\') ? resolve(project.root, configured) : configured);
-  const composer = await loadComposerProject(project.root);
-  const resolution = await resolvePhpVersion({ setting, composer, configuredExecutable: path });
-  const runtimes = resolution.discovered.length ? resolution.discovered : await discoverPhpExecutables(path);
-  if (path) {
-    const explicit = runtimes.find(runtime => runtime.command === path);
-    if (!explicit) throw new Error(`Configured PHP executable could not be used: ${path}`);
-    return explicit.path;
-  }
-  const runtime = runtimes.find(item => item.minor === resolution.target) ?? resolution.executable ?? runtimes[0];
-  if (!runtime) throw new Error(`No PHP executable found for ${project.root}.`);
-  return runtime.path;
+  return (await resolveProjectRuntime(project.root, setting, configured)).executable.path;
 }
 
 interface XmlNode {
@@ -109,6 +105,29 @@ function xml(source: string): XmlNode {
 function reportNumber(value?: string): number | undefined {
   const number = value && Number(value);
   return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
+}
+
+export function parseTestCoverage(source: string, root: string): CoveredFile[] {
+  const project = asList(asList(xml(source).coverage)[0]?.project)[0];
+  if (!project) throw new Error('Invalid Clover coverage report.');
+  const files = new Map<string, Map<number, number>>();
+  const entries = [...asList(project.file), ...asList(project.package).flatMap(group => asList(group.file))];
+  for (const entry of entries) {
+    const name = attribute(entry, 'name');
+    if (!name) continue;
+    const file = resolve(root, name);
+    if (!within(root, file) || file === root) continue;
+    const lines = files.get(file) ?? new Map<number, number>();
+    for (const line of asList(entry.line)) {
+      if (attribute(line, 'type') !== 'stmt') continue;
+      const number = Number(attribute(line, 'num'));
+      const hits = Number(attribute(line, 'count'));
+      if (Number.isSafeInteger(number) && number > 0 && Number.isSafeInteger(hits) && hits >= 0)
+        lines.set(number, Math.max(lines.get(number) ?? 0, hits));
+    }
+    if (lines.size) files.set(file, lines);
+  }
+  return [...files].map(([file, lines]) => ({ file, lines }));
 }
 
 function failureLocation(message: string | undefined, root: string): TestCaseResult['failureLocation'] {
@@ -170,6 +189,34 @@ export function pestTestIdentifier(description: string): string {
   return '__pest_evaluable_' + description.replaceAll('_', '__').replace(/[^a-zA-Z0-9_\u0080-\u{10FFFF}]/gu, '_');
 }
 
+function splitDataset(name: string): { base: string; suffix: string; label?: string } {
+  const dataset = /^(.*?) with data set (#\d+|"(.*)")$/su.exec(name);
+  return dataset ? { base: dataset[1]!, suffix: name.slice(dataset[1]!.length), label: dataset[3] ?? dataset[2] }
+    : { base: name, suffix: '' };
+}
+
+export function matchesTestResult(test: TestDeclaration, result: TestCaseResult): boolean {
+  if (result.file && relative(test.file, result.file)) return false;
+  const owner = test.pest ? test.className?.replace(/^P\\/u, '') : test.className;
+  if (owner && result.className && owner !== result.className) return false;
+  const identify = test.pest ? pestTestIdentifier : (name: string): string => name;
+  return identify(result.name) === test.name || identify(splitDataset(result.name).base) === test.name;
+}
+
+function quoteFilter(value: string): string {
+  return value.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&').replaceAll('\r', '\\r').replaceAll('\n', '\\n');
+}
+
+export function testDataset(test: TestDeclaration, result: TestCaseResult): TestDataset | undefined {
+  if ((!result.file && !result.className) || !matchesTestResult(test, result)) return;
+  const { base, label } = splitDataset(result.name);
+  if (label === undefined || (test.pest ? pestTestIdentifier(base) : base) !== test.name) return;
+  const owner = result.className ?? (test.pest ? test.className?.replace(/^P\\/u, '') : test.className);
+  if (!owner) return;
+  const display = test.pest ? /^dataset "(.*)"$/su.exec(label)?.[1] ?? label : label;
+  return { name: result.name, label: display, filter: '/\\A' + quoteFilter(owner + '::' + result.name) + '\\z/' };
+}
+
 export function exactTestFilter(test: TestDeclaration): string {
   if (test.pest) {
     const owner = test.className?.slice(2).replaceAll('\\', '\\\\') ?? '';
@@ -177,7 +224,7 @@ export function exactTestFilter(test: TestDeclaration): string {
     return `/^${owner}::${method}(?: with |$)/`;
   }
   const pattern = (test.className ? test.className + '::' : '') + test.name;
-  const escaped = pattern.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&');
+  const escaped = quoteFilter(pattern);
   return test.className ? `/^${escaped}(?: with data set |$)/` : `/${escaped}(?: with data set |$)/`;
 }
 
@@ -185,6 +232,8 @@ interface RunOptions {
   signal?: AbortSignal;
   output?: (chunk: string, stream: 'stdout' | 'stderr') => void;
   launch?: (php: string, args: string[]) => Promise<number>;
+  coverage?: boolean;
+  comparisons?: boolean;
 }
 const maxReportBytes = 25 * 1024 * 1024;
 
@@ -193,7 +242,8 @@ async function invoke(project: TestProject, php: string, arguments_: string[], o
   const args = [project.executable, ...(project.config ? ['--configuration', project.config] : []), ...arguments_];
   if (options.launch) return options.launch(php, args);
   const child = spawn(php, args,
-    { cwd: project.root, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    { cwd: project.root, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      env: options.coverage ? { ...process.env, XDEBUG_MODE: 'coverage' } : undefined });
   let killTimer: NodeJS.Timeout | undefined;
   const abort = (): void => {
     child.kill();
@@ -219,14 +269,26 @@ async function invoke(project: TestProject, php: string, arguments_: string[], o
 }
 
 async function invokeWithReport(project: TestProject, php: string, option: string, args: string[],
-  options: RunOptions): Promise<{ exitCode: number; xml?: string }> {
+  options: RunOptions): Promise<{ exitCode: number; xml?: string; coverage?: CoveredFile[]; comparisons?: Map<string, AssertionComparison> }> {
   const temporary = await mkdtemp(join(tmpdir(), 'sophp-test-'));
   const report = join(temporary, 'results.xml');
+  const clover = join(temporary, 'coverage.xml');
+  const teamCity = join(temporary, 'comparisons.log');
+  const readReport = async (path: string): Promise<string | undefined> => {
+    if (!await isFile(path)) return undefined;
+    if ((await stat(path)).size > maxReportBytes) throw new Error('Test report exceeded 25 MiB.');
+    return readFile(path, 'utf8');
+  };
   try {
-    const exitCode = await invoke(project, php, [option, report, ...args], options);
-    if (options.signal?.aborted || !await isFile(report)) return { exitCode };
-    if ((await stat(report)).size > maxReportBytes) throw new Error('Test report exceeded 25 MiB.');
-    return { exitCode, xml: await readFile(report, 'utf8') };
+    const coverageArgs = options.coverage ? ['--coverage-clover', clover] : [];
+    const comparisonArgs = options.comparisons ? ['--log-teamcity', teamCity] : [];
+    const exitCode = await invoke(project, php, [option, report, ...coverageArgs, ...comparisonArgs, ...args], options);
+    if (options.signal?.aborted) return { exitCode };
+    const result = await readReport(report);
+    const coverage = options.coverage ? await readReport(clover) : undefined;
+    const comparisonReport = options.comparisons && result ? await readReport(teamCity).catch(() => undefined) : undefined;
+    return { exitCode, xml: result, ...(coverage === undefined ? {} : { coverage: parseTestCoverage(coverage, project.root) }),
+      ...(comparisonReport ? { comparisons: parseTestComparisons(comparisonReport) } : {}) };
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -309,6 +371,15 @@ export async function runProjectTests(project: TestProject, php: string, selecti
     args.push(file);
   }
   const result = await invokeWithReport(project, php, '--log-junit', args, options);
-  return { exitCode: options.launch && !result.xml && result.exitCode === 0 ? 2 : result.exitCode, cases: result.xml ? parseTestResults(result.xml, project.root) : [],
-    report: result.xml !== undefined, cancelled: options.signal?.aborted ?? false };
+  const cases = result.xml ? parseTestResults(result.xml, project.root) : [];
+  for (const test of cases) {
+    if (!result.comparisons || test.outcome !== 'failed' || !test.className) continue;
+    const { base, suffix } = splitDataset(test.name);
+    const generated = project.framework === 'pest'
+      ? result.comparisons.get(comparisonKey('P\\' + test.className, pestTestIdentifier(base) + suffix)) : undefined;
+    const comparison = result.comparisons.get(comparisonKey(test.className, test.name)) ?? generated;
+    if (comparison) test.comparison = comparison;
+  }
+  return { exitCode: options.launch && !result.xml && result.exitCode === 0 ? 2 : result.exitCode, cases,
+    report: result.xml !== undefined, cancelled: options.signal?.aborted ?? false, ...(result.coverage === undefined ? {} : { coverage: result.coverage }) };
 }

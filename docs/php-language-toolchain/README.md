@@ -109,6 +109,7 @@ Twig 编辑、解析、格式化、模板语义继续由 twig-plus 唯一负责�
 
 | 文档 | 用途 |
 | --- | --- |
+| [同类工具调研与实施计划](competitive-roadmap.md) | 热门 PHP 扩展、首批实现与后续候选 |
 | [近期执行计划](stability-first-delivery.md) | 当前版本基线、能用 → 好用 → 功能全、26 项映射与批次退出条件 |
 | [分批上线](releases.md) | 首发范围、渐进替换与精准门槛 |
 | [日常开发组合](daily-use-assembly.md) | 一个 Pack 加成熟扩展的使用入口、能力所有者、准入与回退 |

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { allAutoloadPaths, allPsr4Mappings, discoverComposerRoots, isAutoloadPathExcluded, loadComposerProject, loadGeneratedClassmap, resolvePsr0Class, resolvePsr4Namespaces } from '../src/index.js';
+import { allAutoloadPaths, allPsr4Mappings, discoverComposerRoots, isAutoloadPathExcluded, loadComposerBinDirectory, loadComposerProject, loadGeneratedClassmap, resolvePsr0Class, resolvePsr4Namespaces } from '../src/index.js';
 describe('Composer dependency discovery', () => {
   let root: string | undefined;
   afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); });
@@ -25,6 +25,7 @@ describe('Composer dependency discovery', () => {
     ]);
     for (const [path, source] of inputs) await writeFile(path, source);
     const project = (await loadComposerProject(root))!;
+    expect(project.binDirectory).toBe(join(root, 'deps', 'bin'));
     expect(project.dependencies[0]?.root).toBe(join(root, 'local'));
     expect(project.inputEvidence).toEqual({ complete: true, reads: [...inputs].map(([path, source]) => ({
       kind: 'source', path, hash: createHash('sha256').update(source).digest('hex'),
@@ -34,6 +35,24 @@ describe('Composer dependency discovery', () => {
     const refreshed = (await loadComposerProject(root))!;
     expect(refreshed.psr4).toEqual(project.psr4);
     expect(refreshed.inputEvidence).not.toEqual(project.inputEvidence);
+  });
+  it('resolves local Composer bin configuration without loading dependencies', async () => {
+    root = await mkdtemp(join(tmpdir(), 'php-companion-project-tool-paths-'));
+    const manifest = join(root, 'composer.json');
+    const absolute = join(root, 'absolute-bin');
+    for (const [config, directory] of [
+      [{}, join(root, 'vendor', 'bin')],
+      [{ 'vendor-dir': 'dependency tree' }, join(root, 'dependency tree', 'bin')],
+      [{ 'vendor-dir': 'deps', 'bin-dir': '{$vendor-dir}/../tools/bin' }, join(root, 'tools', 'bin')],
+      [{ 'vendor-dir': 'deps', 'bin-dir': absolute }, absolute],
+      [{ 'vendor-dir': false, 'bin-dir': false }, join(root, 'vendor', 'bin')],
+      [{ 'vendor-dir': '' }, join(root, 'bin')],
+      [{ 'bin-dir': '' }, root],
+    ] as const) {
+      await writeFile(manifest, JSON.stringify({ config }));
+      expect(await loadComposerBinDirectory(root)).toBe(directory);
+      expect((await loadComposerProject(root))?.binDirectory).toBe(directory);
+    }
   });
   it('distinguishes missing metadata from malformed JSON with readable source', async () => {
     root = await mkdtemp(join(tmpdir(), 'php-companion-project-missing-inputs-'));

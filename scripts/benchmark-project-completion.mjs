@@ -16,6 +16,8 @@ const cursorMarker = '{{cursor}}';
 const expectFirst = process.env.SOPHP_BENCHMARK_EXPECT_FIRST === '1';
 const expectEmptyForDash = process.env.SOPHP_BENCHMARK_EXPECT_EMPTY === '1';
 const sharedCandidates = process.env.SOPHP_BENCHMARK_SHARED_CANDIDATES === '1';
+const reportRanking = process.env.SOPHP_BENCHMARK_REPORT_RANKING === '1';
+const rankingDetails = { a: process.env.SOPHP_BENCHMARK_RANKING_DETAIL_A, b: process.env.SOPHP_BENCHMARK_RANKING_DETAIL_B };
 const expectedDetails = { a: process.env.SOPHP_BENCHMARK_DETAIL_A, b: process.env.SOPHP_BENCHMARK_DETAIL_B };
 const measureRss = process.env.SOPHP_BENCHMARK_RSS === '1';
 const profileGc = process.env.SOPHP_BENCHMARK_GC === '1';
@@ -135,6 +137,7 @@ try {
     uri, languageId: 'php', version: 1, text: sourceAndPosition(fragmentA).source,
   } } });
   const samples = { a: [], b: [] };
+  const ranks = { a: [], b: [] };
   const incomplete = { a: 0, b: 0 };
   for (let index = 0; index < rounds; index += 1) {
     const side = index % 2 === 0 ? 'a' : 'b';
@@ -150,11 +153,17 @@ try {
     const started = performance.now();
     send({ id, method: 'textDocument/completion', params: { textDocument: { uri }, position } });
     const message = await response;
+    const latency = performance.now() - started;
     if (message.error) throw new Error(JSON.stringify(message.error));
     const result = message.result;
     const items = Array.isArray(result) ? result : result?.items ?? [];
     const labels = items.map((item) => typeof item.label === 'string' ? item.label : item.label?.label);
-    if (expected !== '-' && !labels.includes(expected)) {
+    if (reportRanking) {
+      const rank = labels.findIndex((label, itemIndex) => label === expected
+        && (!rankingDetails[side] || items[itemIndex]?.detail?.startsWith(rankingDetails[side])));
+      ranks[side].push(rank < 0 ? null : rank + 1);
+    }
+    if (!reportRanking && expected !== '-' && !labels.includes(expected)) {
       throw new Error(`Round ${index + 1} missed ${expected}; incomplete=${result?.isIncomplete === true}; labels=${JSON.stringify(labels.slice(0, 40))}`);
     }
     if (expectFirst && expected !== '-' && labels[0] !== expected) {
@@ -164,7 +173,7 @@ try {
       throw new Error(`Round ${index + 1} returned unrelated candidates: ${JSON.stringify(labels.slice(0, 10))}`);
     }
     if (sharedCandidates && stale !== '-' && !labels.includes(stale)) throw new Error(`Round ${index + 1} dropped shared candidate ${stale}.`);
-    if (!sharedCandidates && stale !== '-' && labels.includes(stale)) throw new Error(`Round ${index + 1} returned stale ${stale}.`);
+    if (!reportRanking && !sharedCandidates && stale !== '-' && labels.includes(stale)) throw new Error(`Round ${index + 1} returned stale ${stale}.`);
     if (expectedDetails[side]) {
       const selected = items.find((item) => item.label === expected);
       if (!selected) throw new Error(`Round ${index + 1} cannot resolve missing ${expected}.`);
@@ -176,15 +185,22 @@ try {
         throw new Error(`Round ${index + 1} returned unexpected variable detail: ${JSON.stringify(resolved)}`);
       }
     }
-    samples[side].push(performance.now() - started);
+    samples[side].push(reportRanking ? latency : performance.now() - started);
     if (!Array.isArray(result) && result?.isIncomplete) incomplete[side] += 1;
     if (index === 0 || (index + 1) % 50 === 0 || index + 1 === rounds) await sampleRss(index + 1);
   }
   if (await readFile(file, 'utf8') !== original) throw new Error('The project file changed on disk during the read-only benchmark.');
+  const ranking = (side) => {
+    const measured = ranks[side].slice(5);
+    return { samples: measured.length, rankMisses: measured.filter(rank => rank === null).length,
+      topFive: measured.filter(rank => rank !== null && rank <= 5).length,
+      first: measured.filter(rank => rank === 1).length, ...summarize(samples[side].slice(5)) };
+  };
   console.log(JSON.stringify({ root, file, serverEntry, rounds, expectFirst, expectEmptyForDash, sharedCandidates, resolveDetails: Boolean(expectedDetails.a), firstMs: Number(samples.a[0].toFixed(2)),
     all: summarize([...samples.a, ...samples.b]), a: { fragment: fragmentA, expected: expectedA,
       ...summarize(samples.a), incomplete: incomplete.a }, b: { fragment: fragmentB, expected: expectedB,
       ...summarize(samples.b), incomplete: incomplete.b },
+    ...(reportRanking ? { ranking: { a: ranking('a'), b: ranking('b') } } : {}),
     ...(measureRss || profileGc ? { memory: { collectedGc: profileGc, metric: profileGc ? 'Node memory after explicit GC' : 'process RSS; not retained heap', samples: rssSamples } } : {}), readOnly: true, diskUnchanged: true }));
 } finally {
   if (cpuProfileDirectory && child.exitCode === null) {

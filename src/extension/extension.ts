@@ -1,6 +1,8 @@
 import type { TypeDiagnostic, TypeDiagnosticExplanation } from '../editor/explainDiagnostic.js';
 import { previewCoreImpact } from '../editor/coreImpactPreview.js';
 import { showEnvironment, switchTest } from '../editor/projectNavigation.js';
+import { registerProjectTools } from '../editor/projectTools.js';
+import { registerPhpScratch } from '../editor/phpScratch.js';
 import { registerPhpDoc } from '../phpdoc/provider.js';
 import { applyProjectFixer, previewProjectFixer, runProjectFixerFolder } from '../formatting/projectFixer.js';
 import { registerPhpTests } from '../testing/provider.js';
@@ -248,6 +250,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   const versions = new VersionManager(status);
   registerPhpFormatting(context, versions, output);
   registerPhpTests(context);
+  registerProjectTools(context, output);
+  const isScratch = registerPhpScratch(context);
   const integrations = new IntegrationRegistry();
   const selfLanguageServer = languageServerActivationDecision().start;
   const diagnostics = new CurrentDocumentDiagnostics(versions, selfLanguageServer);
@@ -796,15 +800,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
   register('phpCompanion.showEnvironment', () => showEnvironment(versions, moveParser));
   register('phpCompanion.previewCoreImpact', () => previewCoreImpact(context));
   register('phpCompanion.switchTest', () => switchTest(versions));
-  register('phpCompanion.selectMatchExpression', (uri: string, offset: number) => {
+  const selectGeneratedText = (uri: string, offset: number, text: string): void => {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.uri.toString() !== uri || !Number.isSafeInteger(offset) || offset < 0) return;
-    const start = editor.document.positionAt(offset), end = editor.document.positionAt(offset + 4);
-    if (editor.document.getText(new vscode.Range(start, end)) === 'null') {
+    const start = editor.document.positionAt(offset), end = editor.document.positionAt(offset + text.length);
+    if (typeof text === 'string' && text && editor.document.getText(new vscode.Range(start, end)) === text) {
       editor.selection = new vscode.Selection(start, end);
       editor.revealRange(editor.selection);
     }
+  };
+  register('phpCompanion.showInheritedMethod', async (uri: string, version: number, at: { line: number; character: number }) => {
+    const document = vscode.workspace.textDocuments.find(open => open.uri.toString() === uri);
+    if (!document || document.version !== version || !Number.isSafeInteger(at?.line) || !Number.isSafeInteger(at?.character)
+      || at.line < 0 || at.character < 0 || at.line >= document.lineCount) return;
+    const position = new vscode.Position(at.line, at.character);
+    const definitions = await vscode.commands.executeCommand<Array<vscode.Location | vscode.LocationLink>>(
+      'vscode.executeDefinitionProvider', document.uri, position);
+    if (document.isClosed || document.version !== version) return;
+    const targets = (definitions ?? []).flatMap(definition => {
+      const location = 'targetUri' in definition
+        ? new vscode.Location(definition.targetUri, definition.targetSelectionRange ?? definition.targetRange)
+        : definition;
+      return location.uri.toString() === uri && location.range.contains(position) ? [] : [location];
+    });
+    if (!targets.length) {
+      void vscode.window.showInformationMessage(t('inheritedMethodUnavailable'));
+      return;
+    }
+    if (targets.length === 1) {
+      const [target] = targets;
+      await vscode.window.showTextDocument(target!.uri, { selection: target!.range, preview: true });
+      return;
+    }
+    await vscode.commands.executeCommand('editor.action.peekLocations', document.uri, position, targets, 'peek');
   });
+  register('phpCompanion.selectMatchExpression', (uri: string, offset: number) => selectGeneratedText(uri, offset, 'null'));
+  register('phpCompanion.selectGeneratedMethodBody', selectGeneratedText);
   register('phpCompanion.selectPhpVersion', () => versions.selectVersion());
   register('phpCompanion.detectPhpVersions', () => versions.refresh());
   register('phpCompanion.showCompatibilityReport', async () => {
@@ -1669,7 +1700,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PhpCom
       changes.map((change) => change.newText)) ?? [] }));
   });
   context.subscriptions.push(
-    output, status, versions, diagnostics, new PhpCliDiagnostics(versions, output), ...commands,
+    output, status, versions, diagnostics, new PhpCliDiagnostics(versions, output, isScratch), ...commands,
     vscode.languages.registerCodeActionsProvider(phpSelector, new NamespaceCodeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerCodeActionsProvider(phpSelector, new ImportClassCodeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerRenameProvider(phpSelector, lazyRename),

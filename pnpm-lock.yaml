@@ -344,6 +344,10 @@ importers:
         version: 4.1.10(@types/node@22.20.1)(vite@8.1.4(@types/node@22.20.1)(esbuild@0.28.1)(yaml@2.9.0))
 
   packages/project:
+    dependencies:
+      minimatch:
+        specifier: ^10.2.5
+        version: 10.2.5
     devDependencies:
       '@types/node':
         specifier: ^22.15.0

@@ -36,5 +36,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "minimatch": "^10.2.5"
   }
 }

@@ -72,6 +72,11 @@ describe('F14 public manifest baseline', () => {
       { command: 'phpCompanion.previewComposerChanges', title: 'Preview Composer dependency changes', category: 'SoPHP' },
       { command: 'phpCompanion.previewCoreImpact', title: 'Preview Shared Core Upgrade Impact', category: 'SoPHP' },
       { command: 'phpCompanion.showEnvironment', title: 'Show PHP Resolution Environment', category: 'SoPHP' },
+      { command: 'phpCompanion.runPhpStan', title: 'Run PHPStan for Project', category: 'SoPHP', enablement: 'isWorkspaceTrusted' },
+      { command: 'phpCompanion.showProjectTools', title: 'Show PHP Project Tools', category: 'SoPHP', enablement: 'isWorkspaceTrusted' },
+      { command: 'phpCompanion.newScratch', title: 'New PHP Scratch File', category: 'SoPHP' },
+      { command: 'phpCompanion.openScratch', title: 'Open PHP Scratch File', category: 'SoPHP' },
+      { command: 'phpCompanion.checkScratchSyntax', title: 'Check PHP Scratch Syntax', category: 'SoPHP', enablement: 'isWorkspaceTrusted && editorLangId == php' },
       { command: 'phpCompanion.switchTest', title: 'Switch between PHP Source and Test', category: 'SoPHP' },
       ...coreBaseline.commands, {
       command: 'phpCompanion.moveMember', title: 'Move PHP Member with Preview', category: 'SoPHP',
@@ -81,6 +86,8 @@ describe('F14 public manifest baseline', () => {
       enablement: 'isWorkspaceTrusted && editorLangId == php',
     }, { command: 'phpCompanion.generatePhpDoc', title: 'Generate PHPDoc', category: 'SoPHP', enablement: 'editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.syncPhpDoc', title: 'Sync PHPDoc with Signature', category: 'SoPHP', enablement: 'editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.applyProjectFixer', title: 'Apply Project PHP CS Fixer Rules', category: 'SoPHP', enablement: 'isWorkspaceTrusted && editorLangId == php && !editorReadonly' }, { command: 'phpCompanion.previewFolderFixer', title: 'Preview PHP CS Fixer Changes in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }, { command: 'phpCompanion.applyFolderFixer', title: 'Apply PHP CS Fixer Rules in Folder', category: 'SoPHP', enablement: 'isWorkspaceTrusted' }], configuration: {
       ...coreBaseline.configuration,
+      'phpCompanion.composer.executable': { type: 'string', default: '', scope: 'resource' },
+      'phpCompanion.codeLens.inheritedMethods': { type: 'boolean', scope: 'resource', default: false },
       'phpCompanion.formatting.nativeStyle': { type: 'string', scope: 'resource', enum: ['phpstorm', 'baseline'], default: 'phpstorm' },
       'phpCompanion.formatting.engine': {"type": "string", "enum": ["native", "fixer"], "default": "native", "scope": "resource"},
       'phpCompanion.formatting.fixerConfig': {"type": "string", "default": "", "scope": "resource"},
@@ -115,6 +122,8 @@ describe('F14 public manifest baseline', () => {
     const baseline = await readJson('docs/php-language-toolchain/reports/f14-setting-description-baseline-2026-09-23.json');
     const englishBaseline = baseline.english as Record<string, string>;
     const formattingDescriptions: Record<string, string> = {
+      'codeLens.inheritedMethods': 'Show a CodeLens above PHP methods that override or implement an inherited declaration.',
+      'composer.executable': "Composer PHP script or PHAR used by Composer tasks. Empty uses the project's composer.phar or Composer on PATH.",
       'formatting.engine': 'Select the native layout engine or the PHP CS Fixer rules engine for whole files.',
       'formatting.fixerConfig': 'PHP CS Fixer project configuration path. Empty discovers a project configuration.',
       'formatting.fixerExecutable': 'PHP CS Fixer PHP entry script or PHAR. Empty uses Composer or the pinned release.',
@@ -143,7 +152,7 @@ describe('F14 public manifest baseline', () => {
     const chinese = await readJson('package.nls.zh-cn.json');
     const properties = manifest.contributes?.configuration?.properties ?? {};
     expect(baseline.schema).toBe(1);
-    expect(Object.keys(properties)).toHaveLength(52);
+    expect(Object.keys(properties)).toHaveLength(54);
     expect(Object.keys(englishBaseline)).toHaveLength(32);
     for (const [name, schema] of Object.entries(properties)) {
       const suffix = name.replace(/^phpCompanion\./u, '');

@@ -73,6 +73,24 @@ describe('reference input snapshot', () => {
     expect(await captureReferenceInputSnapshot({ ...options, scopedSourceRoots: [{ path: cache, extensions: ['xml'] }] })).toBeUndefined();
   });
 
+  it('omits excluded source trees while preserving explicit inputs within them', async () => {
+    const generated = join(sourceRoot, 'generated');
+    const omitted = join(generated, 'Ignored.php');
+    const explicit = join(generated, 'Explicit.php');
+    await mkdir(generated);
+    await writeFile(omitted, '<?php class Ignored {}');
+    await writeFile(explicit, '<?php class Explicit {}');
+    const options = { sourceRoots: [sourceRoot], additionalFiles: [explicit], context: 'source-exclusions',
+      excludeSourcePath: (path: string): boolean => path === generated };
+    const first = (await captureReferenceInputSnapshot(options))!;
+    expect(first.sourceFiles).toEqual([source]);
+    expect(first.files.map(file => file.path)).toEqual([source, explicit].sort());
+    await writeFile(omitted, '<?php class Changed {}');
+    expect(await captureReferenceInputSnapshot(options)).toEqual(first);
+    await writeFile(explicit, '<?php class ExplicitChanged {}');
+    expect((await captureReferenceInputSnapshot(options))?.fingerprint).not.toBe(first.fingerprint);
+  });
+
   it('invalidates on additions, moves, deletions and newly present roots/configuration', async () => {
     const first = await capture();
     const added = join(sourceRoot, 'New.php'); await writeFile(added, '<?php new Dependency();');

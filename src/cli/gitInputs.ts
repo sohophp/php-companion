@@ -35,3 +35,19 @@ export async function gitInputs(root: string, staged: boolean): Promise<Map<stri
   }
   return files;
 }
+
+export async function trackedPhpInputs(root: string): Promise<Map<string, Buffer | undefined>> {
+  const list = async (...args: string[]): Promise<string[]> =>
+    (await readGit(root, 'ls-files', ...args, '-z', '--', '.')).toString('utf8').split('\0').filter(Boolean);
+  const deleted = new Set(await list('--deleted'));
+  const files = new Map<string, Buffer | undefined>();
+  for (const entry of await list('--stage')) {
+    const split = entry.indexOf('\t');
+    const [mode, , stage] = entry.slice(0, split).split(' ');
+    const path = entry.slice(split + 1);
+    if (!/\.php$/iu.test(path)) continue;
+    if (stage !== '0') throw new Error('Unresolved index conflict: ' + path);
+    if ((mode === '100644' || mode === '100755') && !deleted.has(path)) files.set(resolve(root, path), undefined);
+  }
+  return files;
+}

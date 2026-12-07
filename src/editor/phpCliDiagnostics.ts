@@ -9,7 +9,8 @@ export class PhpCliDiagnostics implements vscode.Disposable {
   private readonly pending = new Map<vscode.TextDocument, { timer: NodeJS.Timeout; controller: AbortController }>();
   private readonly subscriptions: vscode.Disposable[];
 
-  constructor(private readonly versions: VersionManager, private readonly output: vscode.LogOutputChannel) {
+  constructor(private readonly versions: VersionManager, private readonly output: vscode.LogOutputChannel,
+    private readonly manualSyntaxCheck: (uri: vscode.Uri) => boolean) {
     const refresh = (): void => vscode.workspace.textDocuments.forEach(document => this.schedule(document));
     this.subscriptions = [
       vscode.workspace.onDidOpenTextDocument(document => this.schedule(document)),
@@ -39,7 +40,8 @@ export class PhpCliDiagnostics implements vscode.Disposable {
   }
 
   private schedule(document: vscode.TextDocument): void {
-    if (document.languageId !== 'php' || document.isUntitled || !['file', 'vscode-remote'].includes(document.uri.scheme)) return;
+    if (document.languageId !== 'php' || document.isUntitled || !['file', 'vscode-remote'].includes(document.uri.scheme)
+      || this.manualSyntaxCheck(document.uri)) return;
     this.cancel(document);
     if (!vscode.workspace.isTrusted) return;
     // The built-in extension reads these settings at window scope.
@@ -76,7 +78,7 @@ export class PhpCliDiagnostics implements vscode.Disposable {
     const executable = await syntaxExecutable(document.uri, this.versions);
     if (signal.aborted || document.version !== version || !executable || !isAbsolute(executable)) return;
     const result = await lintPhp(executable, document.getText(), signal);
-    if (signal.aborted || document.version !== version || !result) return;
+    if (signal.aborted || document.version !== version || result.kind !== 'syntax') return;
     const line = Math.max(0, Math.min(result.line - 1, document.lineCount - 1));
     const diagnostic = new vscode.Diagnostic(document.lineAt(line).range, result.message, vscode.DiagnosticSeverity.Error);
     diagnostic.source = 'SoPHP CLI';
@@ -90,13 +92,19 @@ export class PhpCliDiagnostics implements vscode.Disposable {
   }
 }
 
-function lintPhp(executable: string, source: string, signal: AbortSignal): Promise<{ message: string; line: number } | undefined> {
+type PhpLintResult = { kind: 'success' | 'cancelled' } | { kind: 'syntax'; message: string; line: number }
+  | { kind: 'runtime'; message: string };
+
+export function lintPhp(executable: string, source: string, signal: AbortSignal): Promise<PhpLintResult> {
   return new Promise(resolve => {
     const child = execFile(executable, ['-l', '-n', '-d', 'display_errors=stderr', '-d', 'log_errors=0'], {
       signal, timeout: 5_000, windowsHide: true, maxBuffer: 64 * 1024,
     }, (error, _stdout, stderr) => {
+      if (signal.aborted) { resolve({ kind: 'cancelled' }); return; }
+      if (!error) { resolve({ kind: 'success' }); return; }
       const match = error && /^(?:PHP )?(?:Parse|Fatal) error: (.+) in Standard input code on line (\d+)\s*$/m.exec(stderr);
-      resolve(match ? { message: match[1]!, line: Number(match[2]) } : undefined);
+      resolve(match ? { kind: 'syntax', message: match[1]!, line: Number(match[2]) }
+        : { kind: 'runtime', message: stderr.trim() || error.message });
     });
     // PHP can exit before reading all input (for example when it cannot start).
     child.stdin?.on('error', () => {});

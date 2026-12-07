@@ -1,5 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { Minimatch } from 'minimatch';
 import { dirname, extname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 
 export interface Psr4Mapping {
@@ -12,6 +14,7 @@ export interface ComposerProject {
   root: string;
   composerPath: string;
   vendorDirectory?: string;
+  binDirectory?: string;
   lockPath?: string;
   platformPhp?: string;
   lockPlatformPhp?: string;
@@ -24,6 +27,7 @@ export interface ComposerProject {
   excludeFromClassmap: string[];
   dependencies: ComposerDependency[];
   warnings: string[];
+  workspaceIndexExclusions?: { root: string; patterns: string[] };
   /** Exact metadata consumed by this load; absent on manually constructed projects. */
   inputEvidence?: ComposerInputEvidence;
 }
@@ -163,7 +167,37 @@ function excludedInScope(resolvedFilePath: string, comparableFilePath: string, s
   return scope.patterns.some((pattern) => pattern.test(portable));
 }
 
+const workspaceIndexMatchers = new WeakMap<ComposerProject, { vendor: string; matchers: Minimatch[] }>();
+
+export function isWorkspaceIndexPathExcluded(project: ComposerProject, path: string, directory = false): boolean {
+  const policy = project.workspaceIndexExclusions;
+  if (!policy?.patterns.length) return false;
+  let compiled = workspaceIndexMatchers.get(project);
+  if (!compiled) {
+    compiled = {
+      vendor: resolve(project.vendorDirectory ?? join(project.root, 'vendor')),
+      matchers: policy.patterns.map(pattern => new Minimatch(pattern, { dot: true })),
+    };
+    workspaceIndexMatchers.set(project, compiled);
+  }
+  const relativeVendor = relative(compiled.vendor, path);
+  if (!isAbsolute(relativeVendor) && relativeVendor !== '..' && !relativeVendor.startsWith(`..${sep}`)) return false;
+  const file = relative(policy.root, path);
+  if (!file || isAbsolute(file) || file === '..' || file.startsWith(`..${sep}`)) return false;
+  const portable = file.split(sep).join('/');
+  if (compiled.matchers.some(matcher => matcher.match(portable) || directory && matcher.match(portable + '/'))) return true;
+  // A pattern matching a directory also applies to its contents, including
+  // files reached by a separate classmap root or by an explicit file path.
+  for (let end = portable.lastIndexOf('/'); end >= 0; end = portable.lastIndexOf('/', end - 1)) {
+    const parent = portable.slice(0, end);
+    if (compiled.matchers.some(matcher => matcher.match(parent) || matcher.match(parent + '/'))) return true;
+    if (end === 0) break;
+  }
+  return false;
+}
+
 export function isAutoloadPathExcluded(project: ComposerProject, filePath: string): boolean {
+  if (project.workspaceIndexExclusions && isWorkspaceIndexPathExcluded(project, filePath)) return true;
   const resolvedFilePath = resolve(filePath);
   const comparableFilePath = comparablePath(resolvedFilePath);
   const scopes = compiledExclusionScopes(project);
@@ -227,16 +261,18 @@ function recordMetadataRead(evidence: ComposerInputEvidence, read: ComposerMetad
   evidence.reads.push(read);
 }
 
-async function readJson(path: string, evidence: ComposerInputEvidence): Promise<Record<string, any> | undefined> {
+async function readJson(path: string, evidence?: ComposerInputEvidence): Promise<Record<string, any> | undefined> {
   let source: Buffer;
   try {
     source = await readFile(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') recordMetadataRead(evidence, { kind: 'missing', path: resolve(path) });
-    else evidence.complete = false;
+    if (evidence) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') recordMetadataRead(evidence, { kind: 'missing', path: resolve(path) });
+      else evidence.complete = false;
+    }
     return undefined;
   }
-  if (evidence.complete) recordMetadataRead(evidence, { kind: 'source', path: resolve(path), hash: createHash('sha256').update(source).digest('hex') });
+  if (evidence?.complete) recordMetadataRead(evidence, { kind: 'source', path: resolve(path), hash: createHash('sha256').update(source).digest('hex') });
   try { return JSON.parse(source.toString('utf8')) as Record<string, any>; }
   catch { return undefined; }
 }
@@ -312,6 +348,24 @@ function collectPaths(root: string, section: unknown, key: 'classmap' | 'files' 
     .map((item) => key === 'exclude-from-classmap' ? item : (isAbsolute(item) ? item : resolve(root, item)));
 }
 
+function composerDirectories(
+  root: string, config: { 'vendor-dir'?: unknown; 'bin-dir'?: unknown } | undefined,
+): { vendorDirectory: string; binDirectory: string } {
+  const directory = (path: string): string => resolve(root, path.replace(/^(?:~|\$HOME)(?=$|[/\\])/u, () => homedir()));
+  const vendor = config?.['vendor-dir'];
+  const vendorPath = typeof vendor === 'string' ? vendor || '.' : 'vendor';
+  const bin = config?.['bin-dir'];
+  return {
+    vendorDirectory: directory(vendorPath),
+    binDirectory: directory(typeof bin === 'string' ? bin.replaceAll('{$vendor-dir}', () => vendorPath) : vendorPath + '/bin'),
+  };
+}
+
+export async function loadComposerBinDirectory(root: string): Promise<string> {
+  const composer = await readJson(join(root, 'composer.json'));
+  return composerDirectories(root, composer?.config).binDirectory;
+}
+
 export async function loadComposerProject(root: string, includeDev = true): Promise<ComposerProject | undefined> {
   const inputEvidence: ComposerInputEvidence = { complete: true, reads: [] };
   const composerPath = join(root, 'composer.json');
@@ -329,9 +383,7 @@ export async function loadComposerProject(root: string, includeDev = true): Prom
   const files = [...collectPaths(root, composer.autoload, 'files'), ...(includeDev ? collectPaths(root, composer['autoload-dev'], 'files') : [])];
   const excludeFromClassmap = [...collectPaths(root, composer.autoload, 'exclude-from-classmap'), ...(includeDev ? collectPaths(root, composer['autoload-dev'], 'exclude-from-classmap') : [])];
   if (psr4.length === 0) warnings.push('No PSR-4 autoload mappings found.');
-  const vendorDirectory = typeof composer.config?.['vendor-dir'] === 'string'
-    ? (isAbsolute(composer.config['vendor-dir']) ? composer.config['vendor-dir'] : resolve(root, composer.config['vendor-dir']))
-    : join(root, 'vendor');
+  const { vendorDirectory, binDirectory } = composerDirectories(root, composer.config);
   const lockedPackages = [
     ...(Array.isArray(lock?.packages) ? lock.packages.map((item: Record<string, unknown>) => ({ item, development: false })) : []),
     ...(includeDev && Array.isArray(lock?.['packages-dev']) ? lock['packages-dev'].map((item: Record<string, unknown>) => ({ item, development: true })) : []),
@@ -351,6 +403,7 @@ export async function loadComposerProject(root: string, includeDev = true): Prom
     root,
     composerPath,
     vendorDirectory,
+    binDirectory,
     lockPath: lock ? lockPathCandidate : undefined,
     platformPhp: typeof composer.config?.platform?.php === 'string' ? composer.config.platform.php : undefined,
     lockPlatformPhp: typeof lock?.['platform-overrides']?.php === 'string' ? lock['platform-overrides'].php : undefined,

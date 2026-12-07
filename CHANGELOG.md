@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-08
+
+- Run PHPUnit and Pest with line coverage, inspect assertion diffs, and rerun failed datasets.
+- Run PHPStan and Composer scripts, inspect project tool paths, and create persistent PHP scratch files.
+- Browse incoming and outgoing calls and generate methods from call sites.
+- Track existing diagnostics with baselines and exclude generated files from project disk indexing.
+- Refine factory return types with PhpStorm metadata, including positional function arguments.
+
 ## 0.7.0 - 2026-12-04
 
 - Explain argument, return, and property type diagnostics with definition links and Markdown export.

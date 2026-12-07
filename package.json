@@ -2,7 +2,7 @@
   "name": "php-companion",
   "displayName": "SoPHP",
   "description": "Stable, on-demand PhpStorm-inspired PHP project workflows for Visual Studio Code.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "sohophp",
   "license": "MIT",
   "repository": {
@@ -71,6 +71,7 @@
     "test:watch": "vitest",
     "test:extension": "pnpm build && pnpm --dir packages/php-companion-symfony build && node scripts/run-extension-test.mjs ./dist-test/runTest.js",
     "test:extension:core-only": "PHP_COMPANION_TEST_CORE_ONLY=1 pnpm test:extension",
+    "test:extension:project-workflows": "pnpm build && tsc -p test/extension/tsconfig.json && node scripts/run-extension-test.mjs ./dist-test/runProjectWorkflowsTest.js",
     "test:extension:c1": "pnpm build && tsc -p test/extension/tsconfig.json && PHP_COMPANION_TEST_CORE_ONLY=1 PHP_COMPANION_TEST_C1_ONLY=1 node scripts/run-extension-test.mjs ./dist-test/runTest.js",
     "test:extension:c2": "pnpm build && tsc -p test/extension/tsconfig.json && PHP_COMPANION_TEST_C2_ONLY=1 node scripts/run-extension-test.mjs ./dist-test/runTest.js",
     "test:extension:c3": "pnpm build && tsc -p test/extension/tsconfig.json && PHP_COMPANION_TEST_C3_ONLY=1 node scripts/run-extension-test.mjs ./dist-test/runTest.js",
@@ -134,6 +135,11 @@
       { "command": "phpCompanion.previewComposerChanges", "title": "%command.previewComposerChanges%", "category": "SoPHP" },
       { "command": "phpCompanion.previewCoreImpact", "title": "%command.previewCoreImpact%", "category": "SoPHP" },
       { "command": "phpCompanion.showEnvironment", "title": "%command.showEnvironment%", "category": "SoPHP" },
+      { "command": "phpCompanion.runPhpStan", "title": "%command.runPhpStan%", "category": "SoPHP", "enablement": "isWorkspaceTrusted" },
+      { "command": "phpCompanion.showProjectTools", "title": "%command.showProjectTools%", "category": "SoPHP", "enablement": "isWorkspaceTrusted" },
+      { "command": "phpCompanion.newScratch", "title": "%command.newScratch%", "category": "SoPHP" },
+      { "command": "phpCompanion.openScratch", "title": "%command.openScratch%", "category": "SoPHP" },
+      { "command": "phpCompanion.checkScratchSyntax", "title": "%command.checkScratchSyntax%", "category": "SoPHP", "enablement": "isWorkspaceTrusted && editorLangId == php" },
       { "command": "phpCompanion.switchTest", "title": "%command.switchTest%", "category": "SoPHP" },
       {
         "command": "phpCompanion.selectPhpVersion",
@@ -409,6 +415,17 @@
         }
       ]
     },
+    "taskDefinitions": [
+      {
+        "type": "sophp-composer",
+        "required": ["script"],
+        "properties": {
+          "script": { "type": "string", "description": "%task.composer.script%" },
+          "project": { "type": "string", "default": ".", "description": "%task.composer.project%" }
+        },
+        "when": "processExecutionSupported && isWorkspaceTrusted"
+      }
+    ],
     "configuration": {
       "title": "SoPHP",
       "properties": {
@@ -645,11 +662,23 @@
           "default": {},
           "description": "%config.diagnostics.severity%"
         },
+        "phpCompanion.composer.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.composer.executable%"
+        },
         "phpCompanion.composer.includeDevAutoload": {
           "type": "boolean",
           "scope": "resource",
           "default": true,
           "description": "%config.composer.includeDevAutoload%"
+        },
+        "phpCompanion.codeLens.inheritedMethods": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "%config.codeLens.inheritedMethods%"
         },
         "phpCompanion.files.exclude": {
           "type": "array",

@@ -103,3 +103,48 @@ it('compares matching Composer lock and manifest snapshots in a nested Git proje
     } });
   } finally { await rm(repo, { force: true, recursive: true }); }
 });
+
+it('records and applies a diagnostic baseline to staged bytes, retaining new occurrences and syntax failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sophp-check-baseline-'));
+  try {
+    await git(root, 'init', '-q');
+    const file = join(root, 'Source.php');
+    const source = "<?php\ndeclare(strict_types=1);\nfunction accept(array $input): void {}\naccept('wrong');\n";
+    await writeFile(file, source);
+    await git(root, 'add', 'Source.php');
+    expect(await run(root, 'check', '--write-baseline', 'baseline.json')).toMatchObject({
+      code: 0, report: { files: 1, diagnostics: 1 },
+    });
+    const baseline = await readFile(join(root, 'baseline.json'), 'utf8');
+    await expect(exec(process.execPath, [cli, 'check', '--write-baseline', 'baseline.json'], { cwd: root })).rejects.toMatchObject({ code: 2 });
+    expect(await readFile(join(root, 'baseline.json'), 'utf8')).toBe(baseline);
+
+    const moved = source.replace('accept(\'wrong\');', "\n\naccept('wrong');");
+    await writeFile(file, moved);
+    await git(root, 'add', 'Source.php');
+    await writeFile(file, moved + "accept('wrong');\n");
+    expect(await run(root, 'check', '--staged', '--baseline', 'baseline.json')).toMatchObject({ report: { files: [{
+      semantics: { status: 'passed' },
+      diagnostics: [expect.objectContaining({ baseline: 'existing' })],
+    }] } });
+    expect(await run(root, 'check', '--changed', '--baseline', 'baseline.json')).toMatchObject({ code: 1, report: { files: [{
+      semantics: { status: 'failed' },
+      diagnostics: [expect.objectContaining({ baseline: 'existing' }), expect.objectContaining({ baseline: 'new' })],
+    }] } });
+
+    const settings = join(root, 'off.json');
+    await writeFile(settings, JSON.stringify({ 'phpCompanion.indexing.mode': 'off' }));
+    await writeFile(file, moved);
+    expect(await run(root, 'check', '--changed', '--baseline', 'baseline.json', '--settings', settings))
+      .toMatchObject({ code: 1, report: { files: [{
+        indexComplete: false, semantics: { status: 'failed' },
+        diagnostics: [expect.objectContaining({ baseline: 'new' })],
+      }] } });
+
+    await writeFile(file, '<?php\nclass Unclosed {\n');
+    expect(await run(root, 'check', '--changed', '--baseline', 'baseline.json')).toMatchObject({ code: 1, report: { files: [{
+      syntax: { status: 'failed' }, semantics: { status: 'skipped' },
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'php.syntax' })]),
+    }] } });
+  } finally { await rm(root, { force: true, recursive: true }); }
+}, 45_000);

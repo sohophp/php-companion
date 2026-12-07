@@ -82,6 +82,29 @@ describe('bounded project source index', () => {
     const result = await indexComposerSources(root, { onSource: ({ source }) => { sources.push(source); } });
     expect(result).toMatchObject({ files: 1, complete: true }); expect(sources).toEqual(['<?php class User {}']);
   });
+  it('prunes excluded project trees before the file budget and retains installed dependency sources', async () => {
+    root = await mkdtemp(join(tmpdir(), 'php-companion-index-exclusions-'));
+    const current = root;
+    const dependency = join(root, 'vendor', 'demo', 'library', 'src');
+    await mkdir(join(root, 'src', 'generated', 'nested'), { recursive: true });
+    await mkdir(dependency, { recursive: true });
+    await writeFile(join(root, 'composer.json'), JSON.stringify({ autoload: { 'psr-4': { 'App\\': 'src/' } } }));
+    await writeFile(join(root, 'src', 'Target.php'), '<?php class Target {}');
+    await writeFile(join(root, 'src', 'Discard.tmp.php'), '<?php');
+    await writeFile(join(dependency, 'Dependency.php'), '<?php class Dependency {}');
+    await Promise.all(Array.from({ length: 128 }, (_, index) =>
+      writeFile(join(current, 'src', 'generated', 'nested', `Generated${index}.php`), '<?php')));
+    const project = (await loadComposerProject(root))!;
+    project.dependencies.push({ name: 'demo/library', root: join(root, 'vendor', 'demo', 'library'), development: false,
+      psr4: [{ prefix: 'Demo\\', directories: [dependency], development: false }], psr0: [], classmap: [], files: [], excludeFromClassmap: [] });
+    project.workspaceIndexExclusions = { root, patterns: ['**/generated/**', '**/vendor/**', '**/*.tmp.php'] };
+    const emitted: string[] = [];
+    expect(await indexComposerSources(root, {
+      project, limits: { maxFiles: 3, maxFileSizeBytes: 1_024, maxTotalBytes: 4_096 },
+      onSource: file => { emitted.push(file.path); },
+    })).toMatchObject({ files: 2, complete: true, projectComplete: true });
+    expect(emitted).toEqual([join(root, 'src', 'Target.php'), join(dependency, 'Dependency.php')]);
+  });
   it.each([false, true].flatMap(verifyCachedSourceHash => [1, 128].map(readConcurrency => ({ verifyCachedSourceHash, readConcurrency }))))(
     'prepares inspected small-project snapshots with colliding metadata (verify=$verifyCachedSourceHash, concurrency=$readConcurrency)', async ({ verifyCachedSourceHash, readConcurrency }) => {
     root = await mkdtemp(join(tmpdir(), 'php-companion-inspected-source-')); await mkdir(join(root, 'src'));

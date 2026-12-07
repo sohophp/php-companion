@@ -7,9 +7,10 @@ import { findTestProject, runProjectTests, testPhpExecutable } from '../testing/
 import type { PhpVersionSetting } from '../php-version/types.js';
 import { diagnoseInputs } from './diagnose.js';
 import { readEditorInput } from './editorInput.js';
-import { gitInputs } from './gitInputs.js';
+import { gitInputs, trackedPhpInputs } from './gitInputs.js';
 import { readPhpInputs } from './phpInputs.js';
 import { readCliSettings } from './settings.js';
+import { baselineKey, readDiagnosticBaseline, syntaxDiagnostic, writeDiagnosticBaseline } from './diagnosticBaseline.js';
 
 interface Step {
   status: 'passed' | 'failed' | 'skipped' | 'error';
@@ -19,18 +20,26 @@ interface Step {
 export async function checkCli(args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: {
     changed: { type: 'boolean' }, staged: { type: 'boolean' }, test: { type: 'boolean' },
+    baseline: { type: 'string' }, 'write-baseline': { type: 'string' },
     json: { type: 'boolean' }, workspace: { type: 'string' }, settings: { type: 'string' }, 'editor-input': { type: 'boolean' }, help: { type: 'boolean' },
   } });
   if (values.help) {
-    console.log(`Usage: sophp check (--changed | --staged) [--test] [--json] [--workspace DIR] [--settings FILE]
+    console.log(`Usage: sophp check (--changed | --staged) [--test] [--baseline FILE] [--json] [--workspace DIR] [--settings FILE]
+sophp check --write-baseline FILE [--changed | --staged] [--workspace DIR] [--settings FILE]
 Check format, syntax and semantics of the selected PHP snapshots. --test runs the affected projects' working-tree suites with --changed.
+Write a new baseline for tracked PHP files, or a selected Git snapshot when specified.
 Exit codes: 0 checks passed or skipped, 1 findings or test failures, 2 usage or execution error.`);
     return 0;
   }
-  if (!!values.changed === !!values.staged) throw new Error('Choose --changed or --staged.');
+  const writeBaseline = values['write-baseline'];
+  if (writeBaseline === '' || values.baseline === '') throw new Error('Provide a path for the diagnostic baseline.');
+  if ((values.changed && values.staged) || (!writeBaseline && !values.changed && !values.staged)) throw new Error('Choose --changed or --staged.');
+  if (writeBaseline && (values.baseline || values.test)) throw new Error('Baseline creation cannot load a baseline or run tests.');
   if (values.test && values.staged) throw new Error('Project tests run against the working tree. Use --test with --changed.');
   const root = await realpath(resolve(values.workspace ?? '.'));
-  const documents = await readPhpInputs(root, await gitInputs(root, !!values.staged));
+  const inputs = values.changed || values.staged ? await gitInputs(root, !!values.staged) : await trackedPhpInputs(root);
+  const documents = await readPhpInputs(root, inputs, writeBaseline ? { files: 10_000, bytes: 128 * 1024 * 1024 } : undefined);
+  const baseline = values.baseline ? await readDiagnosticBaseline(resolve(root, values.baseline)) : undefined;
   const editor = await readEditorInput(values['editor-input']);
   const settings = editor.settings ?? await readCliSettings(root, values.settings);
   const controller = new AbortController();
@@ -39,13 +48,43 @@ Exit codes: 0 checks passed or skipped, 1 findings or test failures, 2 usage or 
   process.once('SIGTERM', cancel);
   try {
     const { files: reports } = await diagnoseInputs(root, documents, settings, { signal: controller.signal, includeSyntax: true });
+    if (writeBaseline) {
+      if (!reports.length) throw new Error('No PHP files to baseline.');
+      if (reports.some(report => !report.indexComplete || report.diagnostics.some(syntaxDiagnostic)))
+        throw new Error('Baseline creation requires complete indexes and PHP files without syntax errors.');
+      const entries = new Map<string, number>();
+      for (const [index, report] of reports.entries()) {
+        const input = documents[index]!;
+        const lines = input.text.split(/\r?\n/u);
+        for (const item of report.diagnostics) {
+          const key = baselineKey(root, report, input, lines, item);
+          if (key) entries.set(key, (entries.get(key) ?? 0) + 1);
+        }
+      }
+      const path = resolve(root, writeBaseline);
+      controller.signal.throwIfAborted();
+      await writeDiagnosticBaseline(path, entries);
+      const result = { baseline: path, files: reports.length, diagnostics: [...entries.values()].reduce((sum, count) => sum + count, 0) };
+      console.log(values.json ? JSON.stringify(result) : `Recorded ${result.diagnostics} diagnostics from ${result.files} files in ${result.baseline}.`);
+      return 0;
+    }
     const format = createInputFormatter(root, settings);
     const files = [];
     for (const [index, input] of documents.entries()) {
       const report = reports[index]!;
-      const syntaxIssue = (item: typeof report.diagnostics[number]): boolean => item.code === 'php.syntax' || item.data?.versionSyntax === true;
-      const syntaxDiagnostics = report.diagnostics.filter(syntaxIssue);
-      const semanticDiagnostics = report.diagnostics.filter(item => !syntaxIssue(item));
+      const syntaxDiagnostics = report.diagnostics.filter(syntaxDiagnostic);
+      const existing = new Set<typeof report.diagnostics[number]>();
+      if (baseline && report.indexComplete && !syntaxDiagnostics.length) {
+        const lines = input.text.split(/\r?\n/u);
+        for (const item of report.diagnostics) {
+          const key = baselineKey(root, report, input, lines, item);
+          const count = key && baseline.get(key);
+          if (!key || !count) continue;
+          existing.add(item);
+          baseline.set(key, count - 1);
+        }
+      }
+      const semanticDiagnostics = report.diagnostics.filter(item => !syntaxDiagnostic(item) && !existing.has(item));
       const syntax: Step = { status: syntaxDiagnostics.length ? 'failed' : 'passed' };
       const semantics: Step = syntaxDiagnostics.length
         ? { status: 'skipped', reason: 'PHP syntax errors prevent semantic validation.' }
@@ -61,7 +100,9 @@ Exit codes: 0 checks passed or skipped, 1 findings or test failures, 2 usage or 
           formatting = { status: 'error', reason: error instanceof Error ? error.message : String(error) };
         }
       }
-      files.push({ ...report, formatting, syntax, semantics });
+      const diagnostics = baseline ? report.diagnostics.map(item => syntaxDiagnostic(item) ? item
+        : { ...item, baseline: existing.has(item) ? 'existing' as const : 'new' as const }) : report.diagnostics;
+      files.push({ ...report, diagnostics, formatting, syntax, semantics });
     }
     const tests = values.test && documents.length
       ? await checkTests(root, documents.map(item => item.file), settings, controller.signal, !!values.json)
@@ -74,7 +115,7 @@ Exit codes: 0 checks passed or skipped, 1 findings or test failures, 2 usage or 
         for (const [stage, result] of Object.entries({ format: file.formatting, syntax: file.syntax, semantic: file.semantics })) {
           console.log(`${file.file} [${stage}] ${result.status}${result.reason ? ' — ' + result.reason : ''}`);
         }
-        for (const item of file.diagnostics) console.log(`${file.file}:${item.range.start.line + 1}:${item.range.start.character + 1} ${item.message}`);
+        for (const item of file.diagnostics) console.log(`${file.file}:${item.range.start.line + 1}:${item.range.start.character + 1} ${'baseline' in item ? '[' + item.baseline + '] ' : ''}${item.message}`);
         if (!file.indexComplete && file.semantics.status !== 'skipped') console.log(`${file.file} [semantic] Project index incomplete.`);
       }
       for (const test of tests) console.log(`[test] ${'project' in test ? test.project + ' ' : ''}${test.status}${test.reason ? ' — ' + test.reason : ''}`);

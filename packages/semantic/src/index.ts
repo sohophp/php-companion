@@ -10,11 +10,13 @@ import { displayPhpDocType, parsePhpDoc, parsePhpDocType, type ParsedPhpDoc, typ
 import { arrayType, callableType, classString, compatibility, displayType, generic, integerRange, intersection, listType, literal, named, nullable, primitive, shape, union, unknown, type Compatibility, type GenericVariance, type PhpType, type PrimitiveName, type TypeRelationContext } from '@php-companion/type-system';
 import { isSemanticFactsContribution, semanticFacts, type ExternalLiteralMethodReturnFact, type ExternalMethodFact, type ExternalPropertyFact, type SemanticFactsContribution } from '@php-companion/semantic-provider';
 import { completionMatchRank } from './completionMatching.js';
+import { createLiteralReturnIndex, type LiteralFunctionReturnFact, type WorkspaceSemanticFacts } from './literalReturnIndex.js';
 import { completionIdentifierPrefix } from './completionIdentifier.js';
 
 export type { ExternalLiteralMethodReturnFact, ExternalMethodFact, ExternalPropertyFact, SemanticFactsContribution } from '@php-companion/semantic-provider';
 export { quoteCompletionLiteral } from './quotedCompletion.js';
 export { completionMatchRank } from './completionMatching.js';
+export type { LiteralFunctionReturnFact } from './literalReturnIndex.js';
 export { completionIdentifierPrefix } from './completionIdentifier.js';
 
 function nativeParameterType(parameter: ParsedParameter, uri: string): string | undefined {
@@ -152,6 +154,13 @@ export interface SemanticUpdateResult {
 }
 
 export interface SemanticLocation { uri: string; start: number; end: number; }
+export interface CallHierarchySymbol extends SemanticLocation {
+  kind: 'method' | 'function';
+  fqcn: string;
+  name: string;
+  declarationStart: number;
+  declarationEnd: number;
+}
 export interface LiteralMethodArgumentInfo extends SemanticLocation {
   value: string;
   prefix: string;
@@ -1772,7 +1781,8 @@ export class SemanticWorkspace {
   private readonly trees = new Map<string, SyntaxTree>();
   private readonly singleNamespaceRestore = new Set<string>();
   private readonly controlFlowAssignments = new Map<string, Set<number>>();
-  private readonly externalFacts = new Map<string, SemanticFactsContribution>();
+  private readonly externalFacts = new Map<string, WorkspaceSemanticFacts>();
+  private literalReturnIndex: ReturnType<typeof createLiteralReturnIndex> | undefined;
   private readonly constructorInitializationSummaries = new Map<string, Set<string>>();
   private readonly factoryConstructionSummaries = new Map<string, string | null>();
   private readonly readonlyAnalysisInProgress = new Set<string>();
@@ -1869,6 +1879,8 @@ export class SemanticWorkspace {
         if (assignments) fork.controlFlowAssignments.set(file.uri, assignments);
       }
       for (const [providerId, contribution] of this.externalFacts) fork.externalFacts.set(providerId, contribution);
+      // Entries are immutable snapshots and may be shared with completion recovery.
+      fork.literalReturnIndex = this.literalReturnIndex;
       fork.update(uri, source, true);
       return fork;
     } catch (error) { fork.dispose(); throw error; }
@@ -2566,11 +2578,19 @@ export class SemanticWorkspace {
     this.assertedTargetInferenceCache.clear(); this.controlFlowAssignments.delete(uri); __argumentTreeDelete(this.trees.get(uri)); this.trees.delete(uri);
     if (hasDerivedCaches) this.invalidateFileDerivedCaches(affectedTypes, changedCallables, true, oldDependents);
   }
-  dispose(): void { for (const tree of this.trees.values()) __argumentTreeDelete(tree); this.trees.clear(); this.files.clear(); this.deferredImplementations.clear(); this.deferredImplementationGetters.clear(); this.deferredSources.clear(); this.targetedImplementationQueries.clear(); this.referenceCandidates.clear(); this.unindexedReferenceCandidateUris.clear(); this.typeDependencies.clear(); this.unindexedTypeDependencyUris.clear(); this.controlFlowAssignments.clear(); this.externalFacts.clear(); this.constructorInitializationSummaries.clear(); this.clearFactoryConstructionCaches(); this.assertedTargetInferenceCache.clear(); this.readonlyAnalysisInProgress.clear(); this.clearLocalProofCaches(); this.valueParameterCallInProgress.clear(); this.readOnlyParseUrlInProgress.clear(); }
+  dispose(): void { for (const tree of this.trees.values()) __argumentTreeDelete(tree); this.trees.clear(); this.files.clear(); this.deferredImplementations.clear(); this.deferredImplementationGetters.clear(); this.deferredSources.clear(); this.targetedImplementationQueries.clear(); this.referenceCandidates.clear(); this.unindexedReferenceCandidateUris.clear(); this.typeDependencies.clear(); this.unindexedTypeDependencyUris.clear(); this.controlFlowAssignments.clear(); this.externalFacts.clear(); this.literalReturnIndex = undefined; this.constructorInitializationSummaries.clear(); this.clearFactoryConstructionCaches(); this.assertedTargetInferenceCache.clear(); this.readonlyAnalysisInProgress.clear(); this.clearLocalProofCaches(); this.valueParameterCallInProgress.clear(); this.readOnlyParseUrlInProgress.clear(); }
   replaceExternalFacts(contribution: SemanticFactsContribution): boolean {
+    return this.replaceWorkspaceFacts(contribution);
+  }
+  replacePhpStormMetadata(literalMethodReturns: readonly ExternalLiteralMethodReturnFact[],
+    literalFunctionReturns: readonly LiteralFunctionReturnFact[]): void {
+    this.replaceWorkspaceFacts(semanticFacts('phpstorm-meta', 'workspace', { literalMethodReturns }), literalFunctionReturns);
+  }
+  private replaceWorkspaceFacts(contribution: SemanticFactsContribution,
+    literalFunctionReturns?: readonly LiteralFunctionReturnFact[]): boolean {
     if (!isSemanticFactsContribution(contribution)) return false;
     const previous = this.externalFacts.get(contribution.providerId);
-    const next = semanticFacts(contribution.providerId, contribution.generation, {
+    const next: WorkspaceSemanticFacts = semanticFacts(contribution.providerId, contribution.generation, {
       complete: contribution.complete,
       methods: contribution.methods.map((fact) => ({ ...fact,
         ...(fact.returnTypeTemplates ? { returnTypeTemplates: [...fact.returnTypeTemplates] } : {}),
@@ -2579,15 +2599,18 @@ export class SemanticWorkspace {
       properties: contribution.properties.map((fact) => ({ ...fact })),
       literalMethodReturns: contribution.literalMethodReturns.map((fact) => ({ ...fact })),
     });
+    if (literalFunctionReturns?.length) next.literalFunctionReturns = literalFunctionReturns.map((fact) => ({ ...fact }));
     let unchanged = false;
     if (previous) try {
-      unchanged = previous.complete === next.complete && JSON.stringify([previous.methods, previous.properties, previous.literalMethodReturns])
-        === JSON.stringify([next.methods, next.properties, next.literalMethodReturns]);
+      unchanged = previous.complete === next.complete
+        && JSON.stringify([previous.methods, previous.properties, previous.literalMethodReturns, previous.literalFunctionReturns])
+          === JSON.stringify([next.methods, next.properties, next.literalMethodReturns, next.literalFunctionReturns]);
     } catch { /* Non-serializable extras must not permit cache reuse. */ }
     this.externalFacts.set(contribution.providerId, next);
     // Provider generation and registration metadata are not semantic inputs.
     // Preserve completed queries only when all consumed facts are identical.
     if (unchanged) return true;
+    this.literalReturnIndex = undefined;
     this.recordMutation();
     this.assertedTargetInferenceCache.clear();
     this.constructorInitializationSummaries.clear(); this.clearFactoryConstructionCaches();
@@ -2595,28 +2618,32 @@ export class SemanticWorkspace {
   }
   removeExternalFacts(providerId: string): boolean {
     const removed = this.externalFacts.delete(providerId);
-    if (removed) { this.recordMutation(); this.constructorInitializationSummaries.clear(); this.clearFactoryConstructionCaches(); }
+    if (removed) {
+      this.literalReturnIndex = undefined;
+      this.recordMutation(); this.assertedTargetInferenceCache.clear();
+      this.constructorInitializationSummaries.clear(); this.clearFactoryConstructionCaches();
+    }
     return removed;
   }
   /** @deprecated Submit one atomic SemanticFactsContribution with replaceExternalFacts(). */
   replaceExternalMethods(provider: string, facts: ExternalMethodFact[]): void {
-    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { complete: current?.complete, methods: facts, properties: current?.properties, literalMethodReturns: current?.literalMethodReturns }));
+    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { ...current, methods: facts }));
   }
   /** @deprecated Submit one atomic SemanticFactsContribution with replaceExternalFacts(). */
   replaceExternalProperties(provider: string, facts: ExternalPropertyFact[]): void {
-    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { complete: current?.complete, methods: current?.methods, properties: facts, literalMethodReturns: current?.literalMethodReturns }));
+    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { ...current, properties: facts }));
   }
   /** @deprecated Submit one atomic SemanticFactsContribution with replaceExternalFacts(). */
   replaceExternalLiteralMethodReturns(provider: string, facts: ExternalLiteralMethodReturnFact[]): void {
-    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { complete: current?.complete, methods: current?.methods, properties: current?.properties, literalMethodReturns: facts }));
+    const current = this.externalFacts.get(provider); this.replaceExternalFacts(semanticFacts(provider, current?.generation ?? 'legacy', { ...current, literalMethodReturns: facts }));
   }
   source(uri: string): string | undefined { return this.files.get(uri)?.source; }
 
   /** The externally supplied facts that can affect semantic query results. */
   externalFactsIdentity(): string {
     return JSON.stringify([...this.externalFacts.values()]
-      .filter((facts) => facts.methods.length || facts.properties.length || facts.literalMethodReturns.length)
-      .map(({ methods, properties, literalMethodReturns }) => ({ methods, properties, literalMethodReturns })));
+      .filter((facts) => facts.methods.length || facts.properties.length || facts.literalMethodReturns.length || facts.literalFunctionReturns?.length)
+      .map(({ methods, properties, literalMethodReturns, literalFunctionReturns }) => ({ methods, properties, literalMethodReturns, literalFunctionReturns })));
   }
 
   /** Syntax only: a candidate does not prove the receiver type or method identity. */
@@ -6204,6 +6231,12 @@ export class SemanticWorkspace {
             const found = declarations[0];
             const returned = found && this.callableReturnClass(found.file, found.item.returnType, found.item.fqcn, true);
             if (returned) owners.add(returned.fqcn);
+            if (declarations.length === 1 && found && !found.file.uri.startsWith('php-companion-builtin:')
+              && this.hasLiteralFunctionReturn(fqfn, found.item.nativeReturnType)) {
+              const call = file.calls.find(item => item.start === expression.startIndex && item.end === expression.endIndex);
+              const mapped = call && this.literalFunctionReturnType(file, call, fqfn);
+              if (mapped) owners.add(mapped);
+            }
             // A conditional return can name unloaded classes in either branch.
             // Collect declaration sources without choosing a branch or proving a value.
             if (declarations.length === 1 && found?.item.returnType) {
@@ -6328,6 +6361,12 @@ export class SemanticWorkspace {
         if (name?.type === 'name' && ['member_call_expression', 'nullsafe_member_call_expression', 'scoped_call_expression'].includes(expression.type)) {
           const call = file.calls.find(item => item.start === expression.startIndex && item.end === expression.endIndex);
           for (const signature of call ? this.signaturesForParsedCall(file, call).slice(0, 32) : []) {
+            if (!functionNames && !signature.synthetic && signature.kind === 'method' && call
+              && this.getLiteralReturnIndex()?.methods.has(signature.name.toLowerCase())) {
+              const argument = this.literalCallArgument(file, call);
+              const fact = argument === undefined ? undefined : this.literalMethodReturnFact(signature.calledOnFqcn, signature.name, argument);
+              if (fact) owners.add(fact.returnType);
+            }
             if (signature.synthetic !== 'phpdoc-magic') continue;
             // Source dependencies include every documented branch. Loading a
             // class does not establish that this call returns that class.
@@ -9573,6 +9612,55 @@ export class SemanticWorkspace {
     } finally { __argumentTreeDelete(temporaryTree); }
   }
 
+  missingThisMethod(uri: string, offset: number, namedArgumentsAvailable: boolean):
+    { name: string; parameters: string[]; insertOffset: number; classStart: number } | undefined {
+    const file = this.files.get(uri);
+    if (!file || file.syntaxErrors.length) return undefined;
+    const call = file.calls.find(item => item.kind === 'method' && item.nameStart <= offset && offset <= item.nameEnd);
+    if (!call || call.receiver?.variable !== '$this' || call.receiver.nullsafe || call.firstClassCallable || call.partialApplication
+      || call.arguments.length > 64 || call.arguments.some(argument => argument.unpacked || argument.name && !namedArgumentsAvailable)) return undefined;
+    const name = file.source.slice(call.nameStart, call.nameEnd);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) || name.startsWith('__')) return undefined;
+    const scope = this.containingScope(file, call.nameStart);
+    const method = this.containingCallable(file, call.nameStart);
+    if (!method?.containerFqcn || method.static || scope?.kind !== 'method' || scope.id !== method.fqcn) return undefined;
+    const owner = this.fileAndDeclaration(method.containerFqcn);
+    if (owner?.file !== file || owner.declaration.kind !== 'class' || owner.declaration.anonymous
+      || !this.hasCompleteHierarchy(owner.declaration.fqcn) || !this.hasUniqueCallableDeclaration(method)) return undefined;
+    const ownerKey = owner.declaration.fqcn.toLowerCase();
+    const ownerCount = this.filesForReferenceKeys(`declaration:type:${ownerKey}`).reduce((count, candidate) =>
+      count + candidate.declarations.filter(item => item.fqcn.toLowerCase() === ownerKey).length, 0);
+    if (ownerCount !== 1) return undefined;
+    const declaredNames = new Set([name.toLowerCase(), '__call']);
+    if (this.members(owner.declaration.fqcn, owner.declaration.fqcn).some(member =>
+      member.kind === 'method' && declaredNames.has(member.name.toLowerCase()))) return undefined;
+    const invalidParameterNames = new Set(['this', 'GLOBALS', '_SERVER', '_GET', '_POST', '_FILES',
+      '_COOKIE', '_SESSION', '_REQUEST', '_ENV']);
+    const named = call.arguments.flatMap(argument => argument.name ? [argument.name] : []);
+    const declared = new Set(named);
+    if (declared.size !== named.length || named.some(parameter => invalidParameterNames.has(parameter))) return undefined;
+    const parameters = call.arguments.map((argument, index) => {
+      const value = file.source.slice(argument.start, argument.end);
+      const suggested = /^\$([A-Za-z_][A-Za-z0-9_]*)$/u.exec(value)?.[1];
+      const base = suggested && !invalidParameterNames.has(suggested) ? suggested : `arg${index + 1}`;
+      let parameter = argument.name ?? base;
+      if (!argument.name) {
+        for (let suffix = 2; declared.has(parameter); suffix++) parameter = base + suffix;
+        declared.add(parameter);
+      }
+      const actual = this.provenArgumentType(file, argument.start, argument.end);
+      let type = '';
+      if (actual?.kind === 'primitive' && ['bool', 'int', 'float', 'string', 'array', 'object'].includes(actual.name)) type = actual.name;
+      else if (actual?.kind === 'literal') type = typeof actual.value === 'number'
+        ? (Number.isInteger(actual.value) ? 'int' : 'float') : typeof actual.value;
+      else if (actual?.kind === 'integer-range') type = 'int';
+      else if (actual?.kind === 'list' || actual?.kind === 'array' || actual?.kind === 'shape') type = 'array';
+      return `${type ? type + ' ' : ''}$${parameter}`;
+    });
+    const insertOffset = owner.declaration.declarationEnd - 1;
+    return file.source[insertOffset] === '}' ? { name, parameters, insertOffset, classStart: owner.declaration.declarationStart } : undefined;
+  }
+
   dynamicPropertyDeclaration(uri: string, offset: number): DynamicPropertyDeclaration | undefined {
     const file = this.files.get(uri); if (!file) return undefined;
     const creation = this.dynamicPropertyCreations(uri).find((item) => offset >= item.start && offset <= item.end); if (!creation) return undefined;
@@ -10331,6 +10419,36 @@ export class SemanticWorkspace {
     });
   }
 
+  private inheritedMethodOwnerTypes(file: SemanticFile, owner: ParsedDeclaration): string[] {
+    const namespace = owner.fqcn.split('\\').slice(0, -1).join('\\');
+    return [...owner.extendsNames, ...owner.implementsNames].flatMap(name =>
+      this.resolveSourceType(file, name, namespace, owner.fqcn, owner.start) ?? []);
+  }
+
+  inheritedMethodDependencies(uri: string): string[] {
+    const file = this.files.get(uri);
+    return file ? [...new Set(file.declarations.filter(owner => !owner.anonymous)
+      .flatMap(owner => this.inheritedMethodOwnerTypes(file, owner)))] : [];
+  }
+
+  inheritedMethodLenses(uri: string): SemanticLocation[] {
+    const file = this.files.get(uri);
+    if (!file || file.syntaxErrors.length) return [];
+    const methods = new Map<string, Set<string>>();
+    const key = (name: string, isStatic: boolean): string => `${isStatic}:${name.toLowerCase()}`;
+    for (const owner of file.declarations) {
+      if (owner.anonymous) continue;
+      const parents = this.inheritedMethodOwnerTypes(file, owner);
+      if (!parents.length) continue;
+      const inherited = parents.flatMap(parent => this.members(parent, owner.fqcn))
+        .filter(member => member.kind === 'method' && member.visibility !== 'private');
+      if (inherited.length) methods.set(owner.fqcn, new Set(inherited.map(member => key(member.name, member.static))));
+    }
+    return file.callables.flatMap(callable => callable.kind === 'method' && callable.visibility !== 'private'
+      && callable.containerFqcn && methods.get(callable.containerFqcn)?.has(key(callable.name, callable.static))
+      ? [{ uri, start: callable.start, end: callable.end }] : []);
+  }
+
   definition(uri: string, offset: number): SemanticLocation[] {
     return this.withImplementationAt(uri, offset, () => this.definitionWithImplementation(uri, offset));
   }
@@ -10374,12 +10492,26 @@ export class SemanticWorkspace {
     return this.withImplementationAt(uri, offset, () => this.typeDefinitionWithImplementation(uri, offset));
   }
 
+  private functionCallTypeDefinition(file: SemanticFile, offset: number): { fqcn?: string } | undefined {
+    const call = file.calls.find(item => item.kind === 'function' && item.nameStart <= offset && offset <= item.nameEnd);
+    if (!call) return undefined;
+    if (call.firstClassCallable || call.partialApplication) return {};
+    const callable = this.functionAt(file.uri, offset);
+    if (!callable || !this.hasUniqueCallableDeclaration({ kind: 'function', fqcn: callable.fqcn })) return {};
+    const owner = this.files.get(callable.uri);
+    const type = callable.returnType && this.objectType(callable.returnType, true);
+    if (!owner || !type) return {};
+    return { fqcn: this.resolveSourceType(owner, type.name, this.namespaceAt(owner, callable.start), undefined, callable.start) };
+  }
+
   /** Type sources needed by Type Definition; a dependency is not a navigable declaration. */
   typeDefinitionOwnerTypeNamesAt(uri: string, offset: number): string[] {
     return this.withImplementationAt(uri, offset, () => {
       const file = this.files.get(uri), word = file && wordAt(file.source, offset);
       if (!file || !word || !this.isPhpCodeContext(uri, offset)
         || file.commentRanges.some(range => range.start <= offset && offset < range.end)) return [];
+      const functionResult = this.functionCallTypeDefinition(file, offset);
+      if (functionResult) return functionResult.fqcn ? [functionResult.fqcn] : [];
       const member = this.memberAt(uri, offset), returned = member && this.memberReturnClass(member, true);
       if (returned) return [returned.fqcn];
       if (word.start > 0 && file.source[word.start - 1] === '$') {
@@ -10393,6 +10525,11 @@ export class SemanticWorkspace {
 
   private typeDefinitionWithImplementation(uri: string, offset: number): SemanticLocation[] {
     const file = this.files.get(uri); const word = file && wordAt(file.source, offset); if (!file || !word) return [];
+    const functionResult = this.functionCallTypeDefinition(file, offset);
+    if (functionResult) {
+      const type = functionResult.fqcn && this.typeByFqcn(functionResult.fqcn);
+      return type ? [type] : [];
+    }
     const member = this.memberAt(uri, offset);
     const memberType = member && this.memberReturnClass(member, true);
     if (memberType) { const type = this.typeByFqcn(memberType.fqcn); return type ? [type] : []; }
@@ -12344,6 +12481,71 @@ export class SemanticWorkspace {
         ? [{ uri: file.uri, start: start + 1, end: start + parameterName.length + 1 }]
         : [];
     });
+  }
+
+  callHierarchySymbolAt(uri: string, offset: number): CallHierarchySymbol | undefined {
+    return this.withImplementationAt(uri, offset, () => {
+      const file = this.files.get(uri);
+      if (!file || file.syntaxErrors.length) return undefined;
+      const declaration = file.callables.find(item => item.start <= offset && offset <= item.end);
+      if (declaration) return this.callHierarchySymbol(file, declaration);
+      const call = file.calls.find(item => item.nameStart <= offset && offset <= item.nameEnd);
+      return call && this.callHierarchyTarget(file, call);
+    });
+  }
+
+  *callHierarchySites(symbol: CallHierarchySymbol, incoming: boolean): Iterable<{ caller: CallHierarchySymbol; site: SemanticLocation }> {
+    const name = symbol.name.toLowerCase();
+    const key = symbol.fqcn.toLowerCase();
+    const file = this.files.get(symbol.uri);
+    const files = incoming
+      ? symbol.kind === 'function' ? this.filesForReferenceKeys(`raw-ci:${name}`, `import:function:${key}`)
+        : this.filesForReferenceKeys(memberCandidateKey('method', name))
+      : file ? [file] : [];
+    for (const candidate of files) {
+      this.loadImplementation(candidate.uri);
+      const names = new Set([name]);
+      if (incoming && symbol.kind === 'function') for (const imported of candidate.imports) {
+        if (imported.kind === 'function' && imported.fqcn.toLowerCase() === key) names.add(imported.alias.toLowerCase());
+      }
+      for (const call of candidate.calls) {
+        if (!this.isDirectHierarchyCall(call)) continue;
+        if (incoming) {
+          if ((call.kind === 'function') !== (symbol.kind === 'function')) continue;
+          const reference = candidate.source.slice(call.nameStart, call.nameEnd).split('\\').at(-1)!.toLowerCase();
+          if (!names.has(reference)) continue;
+        } else if (call.nameStart < symbol.declarationStart || call.nameEnd > symbol.declarationEnd) continue;
+        const scope = this.containingScope(candidate, call.nameStart);
+        const callable = this.containingCallable(candidate, call.nameStart);
+        if (!callable || scope?.kind !== callable.kind || scope.id !== callable.fqcn) continue;
+        if (!incoming && callable.start !== symbol.start) continue;
+        const caller = this.callHierarchySymbol(candidate, callable);
+        if (caller) yield { caller, site: { uri: candidate.uri, start: call.nameStart, end: call.nameEnd } };
+      }
+    }
+  }
+
+  private isDirectHierarchyCall(call: ParsedCall): boolean {
+    return (call.kind === 'function' || call.kind === 'method' || call.kind === 'static-method')
+      && !call.firstClassCallable && !call.partialApplication;
+  }
+
+  private callHierarchyTarget(file: SemanticFile, call: ParsedCall): CallHierarchySymbol | undefined {
+    if (!this.isDirectHierarchyCall(call)) return undefined;
+    const offset = call.nameStart + Math.min(1, call.nameEnd - call.nameStart);
+    const member = call.kind === 'function' ? this.functionAt(file.uri, offset) : this.memberAt(file.uri, offset);
+    if (!member || member.kind !== 'function' && member.kind !== 'method' || member.synthetic) return undefined;
+    const declarationFile = this.files.get(member.uri);
+    const declaration = declarationFile?.callables.find(item => item.start === member.start && item.kind === member.kind
+      && item.fqcn.toLowerCase() === (member.declarationFqcn ?? member.fqcn).toLowerCase());
+    return declaration && declarationFile ? this.callHierarchySymbol(declarationFile, declaration) : undefined;
+  }
+
+  private callHierarchySymbol(file: SemanticFile, callable: ParsedCallableDeclaration): CallHierarchySymbol | undefined {
+    if (file.syntaxErrors.length || !this.hasUniqueCallableDeclaration(callable)
+      || callable.containerFqcn && this.fileAndDeclaration(callable.containerFqcn)?.declaration.anonymous) return undefined;
+    return { uri: file.uri, kind: callable.kind, fqcn: callable.fqcn, name: callable.name, start: callable.start,
+      end: callable.end, declarationStart: callable.declarationStart, declarationEnd: callable.declarationEnd };
   }
 
   referenceScope(uri: string, offset: number): 'document' | 'project' {
@@ -14386,7 +14588,10 @@ export class SemanticWorkspace {
       const selectedInitial = this.methodCandidatesForArguments(initialCandidates, staticChain[3]!, true, file, initialArgumentsStart);
       const rawInitial: MemberInfo | undefined = selectedInitial.length === 1 ? selectedInitial[0] : undefined;
       const initial = rawInitial && this.specializedMagicMethod(file, rawInitial, initialArgumentsStart);
-      let target: ObjectClass | undefined = initial ? this.memberReturnClass(initial, true) : undefined;
+      const argument = initial && this.literalStringArgument(staticChain[3]!);
+      let target: ObjectClass | undefined = initial
+        ? (argument === undefined ? undefined : this.literalMethodReturnClass(initial.calledOnFqcn, initial.name, argument, unresolvedOwners))
+          ?? this.memberReturnClass(initial, true) : undefined;
       if (!target) { if (!rawInitial && owner) unresolvedOwners?.add(owner); return undefined; }
       const staticTailStart = statementStart + staticChain.index! + staticChain[0].indexOf(staticChain[4]!);
       const calls = [...staticChain[4]!.matchAll(/(\?->|->)\s*([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)(\s*\((?:[^()]|\([^()]*\))*\))?/g)].map((match) => ({
@@ -14509,7 +14714,7 @@ export class SemanticWorkspace {
           ? groups ? this.commonMemberReturnGroups(groups, member, accessFrom) : this.memberReturnGroups(member)
           : undefined;
         const returned: ObjectClass | undefined = member && literalArgument !== undefined
-          ? this.literalMethodReturnClass(current.fqcn, member.name, literalArgument)
+          ? this.literalMethodReturnClass(current.fqcn, member.name, literalArgument, unresolvedOwners)
             ?? this.memberReturnClass({ ...member, templateArguments: { ...member.templateArguments, ...methodArguments } }, true)
           : member ? this.memberReturnClass({ ...member, templateArguments: { ...member.templateArguments, ...methodArguments } }, true) : undefined;
         if (!returned && !compositeReturn) { if (!member) unresolvedOwners?.add(current.fqcn); return undefined; }
@@ -15165,12 +15370,62 @@ export class SemanticWorkspace {
     return className ? this.resolveSourceType(file, className, this.namespaceAt(file, offset), accessFrom) : undefined;
   }
 
-  private literalMethodReturnClass(receiverFqcn: string, method: string, argument: string): ObjectClass | undefined {
-    const facts = [...this.externalFacts.values()].flatMap((contribution) => contribution.literalMethodReturns).filter((item) => item.name.toLowerCase() === method.toLowerCase()
-      && item.argument === argument && this.isSubclassOf(receiverFqcn, item.ownerFqcn));
-    const returnTypes = new Set(facts.map((fact) => fact.returnType.toLowerCase()));
-    const fact = returnTypes.size === 1 ? facts[0] : undefined;
-    return fact && this.fileAndDeclaration(fact.returnType) ? { fqcn: fact.returnType, nullable: false } : undefined;
+  private literalCallArgument(file: SemanticFile, call: ParsedCall): string | undefined {
+    const [argument] = call.arguments;
+    if (call.arguments.length !== 1 || !argument || argument.name || argument.unpacked) return undefined;
+    const text = file.source.slice(argument.start, argument.end);
+    const value = this.literalStringArgument(text);
+    return this.resolvedLiteralMethodArgument(file, value, this.literalClassArgument(text),
+      call.start, this.containingScope(file, call.start)?.containerFqcn);
+  }
+
+  private getLiteralReturnIndex(): ReturnType<typeof createLiteralReturnIndex> | undefined {
+    if (!this.externalFacts.size) return undefined;
+    return this.literalReturnIndex ??= createLiteralReturnIndex(this.externalFacts.values());
+  }
+
+  private hasLiteralFunctionReturn(fqfn: string, nativeReturnType: string | undefined): boolean {
+    return (!nativeReturnType || /^(?:mixed|\??object)$/iu.test(nativeReturnType.trim()))
+      && Boolean(this.getLiteralReturnIndex()?.functions.has(fqfn.toLowerCase()));
+  }
+
+  private literalFunctionReturnType(file: SemanticFile, call: ParsedCall, fqfn: string): string | undefined {
+    if (call.kind !== 'function' || call.firstClassCallable || call.partialApplication
+      || !/^\\?[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)*$/u
+        .test(file.source.slice(call.nameStart, call.nameEnd))) return undefined;
+    const positions = this.getLiteralReturnIndex()?.functions.get(fqfn.toLowerCase());
+    if (!positions) return undefined;
+    let result: string | undefined;
+    for (const [index, argument] of call.arguments.entries()) {
+      if (argument.name || argument.unpacked) return undefined;
+      const rules = positions.get(index);
+      if (!rules) continue;
+      const value = this.literalStringArgument(file.source.slice(argument.start, argument.end));
+      if (!value || value.includes('$')) continue;
+      for (const match of rules.get(value) ?? []) {
+        if (result && result.toLowerCase() !== match.returnType.toLowerCase()) return undefined;
+        result ??= match.returnType;
+      }
+    }
+    return result;
+  }
+
+  private literalMethodReturnFact(receiverFqcn: string, method: string, argument: string): ExternalLiteralMethodReturnFact | undefined {
+    let match: ExternalLiteralMethodReturnFact | undefined;
+    for (const fact of this.getLiteralReturnIndex()?.methods.get(method.toLowerCase())?.get(argument) ?? []) {
+      if (!this.isSubclassOf(receiverFqcn, fact.ownerFqcn)) continue;
+      if (match && match.returnType.toLowerCase() !== fact.returnType.toLowerCase()) return undefined;
+      match ??= fact;
+    }
+    return match;
+  }
+
+  private literalMethodReturnClass(receiverFqcn: string, method: string, argument: string, unresolvedOwners?: Set<string>): ObjectClass | undefined {
+    const fact = this.literalMethodReturnFact(receiverFqcn, method, argument);
+    if (!fact) return undefined;
+    if (this.fileAndDeclaration(fact.returnType)) return { fqcn: fact.returnType, nullable: false };
+    unresolvedOwners?.add(fact.returnType);
+    return undefined;
   }
 
   private methodTemplateArguments(callerFile: SemanticFile, offset: number, member: MemberInfo,
@@ -16075,9 +16330,8 @@ export class SemanticWorkspace {
       if (sourceCall.kind === 'member' && !sourceCall.dynamic) {
         const literalArgument = this.resolvedLiteralMethodArgument(file, sourceCall.literalArgument, sourceCall.literalClassArgument,
           assignment.start, scope.containerFqcn);
-        const hasLiteralFact = literalArgument !== undefined && [...this.externalFacts.values()].some((contribution) =>
-          contribution.literalMethodReturns.some((fact) => fact.name.toLowerCase() === sourceCall.method.toLowerCase()
-            && fact.argument === literalArgument));
+        const hasLiteralFact = literalArgument !== undefined
+          && this.getLiteralReturnIndex()?.methods.get(sourceCall.method.toLowerCase())?.has(literalArgument);
         const owner = !hasLiteralFact ? undefined : this.variableClass(file, sourceCall.variable, assignment.start, visited);
         const member = owner && this.members(owner.fqcn, scope.containerFqcn, new Set(), false, owner.typeArguments)
           .find((item) => item.kind === 'method' && item.synthetic !== 'phpdoc-magic' && !item.static && item.name.toLowerCase() === sourceCall.method.toLowerCase());
@@ -18162,10 +18416,8 @@ export class SemanticWorkspace {
     }
     const signature = signatures.length === 1 ? signatures[0] : undefined;
     if (!signature || signature.synthetic) return undefined;
-    if (signature.kind === 'method') {
-      const argumentsText = file.source.slice(call.argumentsStart + 1, Math.max(call.argumentsStart + 1, call.argumentsEnd - 1));
-      const argument = this.resolvedLiteralMethodArgument(file, this.literalStringArgument(argumentsText), this.literalClassArgument(argumentsText),
-        call.start, this.containingScope(file, call.start)?.containerFqcn);
+    if (signature.kind === 'method' && this.getLiteralReturnIndex()?.methods.has(signature.name.toLowerCase())) {
+      const argument = this.literalCallArgument(file, call);
       const returned = argument !== undefined && this.literalMethodReturnClass(signature.calledOnFqcn, signature.name, argument);
       const declarationFile = this.files.get(signature.uri);
       if (returned && declarationFile && this.callArgumentsCompatible(file, call, signature, declarationFile, signature.templateArguments))
@@ -18362,6 +18614,13 @@ export class SemanticWorkspace {
     const declarations = this.callableDeclarationsForSignature(signature);
     if (declarations.length !== 1) return undefined;
     const declarationFile = declarations[0]!.file;
+    if (signature.kind === 'function' && !signature.uri.startsWith('php-companion-builtin:')
+      && this.hasLiteralFunctionReturn(signature.fqcn, signature.nativeReturnType)) {
+      const mapped = this.literalFunctionReturnType(file, call, signature.fqcn);
+      if (mapped && this.fileAndDeclaration(mapped)
+        && !/\byield\b/iu.test(declarationFile.source.slice(declarations[0]!.item.declarationStart, declarations[0]!.item.declarationEnd))
+        && this.callArgumentsCompatible(file, call, signature, declarationFile, signature.templateArguments)) return named(mapped);
+    }
     if (signature.uri.startsWith('php-companion-builtin:') && signature.fqcn.toLowerCase() === 'json_encode'
       && !call.arguments.some(argument => argument.unpacked)) {
       const flags = call.arguments.find(argument => argument.name === 'flags' || argument.name === 'options')
