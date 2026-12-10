@@ -13,6 +13,7 @@ import { tmpdir as osTmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { defaultPhpParserPaths } from '@php-companion/parser';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DiagnosticSeverity, DiagnosticTag } from 'vscode-languageserver/node.js';
 import { ReferenceResultStore } from '../src/referenceResultStore.js';
 import { GD_FUNCTIONS } from '../../language-spec/dist/gd-catalog.js';
 
@@ -17614,7 +17615,12 @@ class OutsideFamily { ${scope === 'OutsideFamily' ? body : ''} }`;
       const published = await output.waitFor((message) => message.method === 'textDocument/publishDiagnostics' && message.params.uri === uri
         && message.params.diagnostics.some((item: { code?: string }) => item.code === 'php.import.unused'));
       const diagnostic = published.params.diagnostics.find((item: { code?: string }) => item.code === 'php.import.unused');
-      expect(diagnostic).toMatchObject({ message: 'Unused class import Unused.' });
+      expect(diagnostic).toMatchObject({
+        message: 'Unused class import Unused.',
+        severity: DiagnosticSeverity.Hint,
+        tags: [DiagnosticTag.Unnecessary],
+        range: { start: { line: 2, character: 0 }, end: { line: 2, character: 'use Vendor\\Unused;'.length } },
+      });
       server.stdin.write(encode({ jsonrpc: '2.0', id: 51, method: 'textDocument/codeAction', params: { textDocument: { uri }, range: diagnostic.range, context: { diagnostics: [diagnostic] } } }));
       const actions = (await output.waitFor((message) => message.id === 51)).result;
       const removal = actions.find((action: { title?: string }) => action.title === 'Remove unused import');

@@ -2610,8 +2610,9 @@ async function publishDocumentDiagnostics(document: TextDocument, coalesceMs = 0
     }
   }
   if (result.diagnostics.every((diagnostic) => diagnostic.code !== 'php.syntax')) result.diagnostics.push(...workspace.unusedImports(document.uri).map((item) => ({
-    range: { start: document.positionAt(item.start), end: document.positionAt(item.end) },
-    severity: DiagnosticSeverity.Warning,
+    range: { start: document.positionAt(item.statementStart), end: document.positionAt(item.statementEnd) },
+    severity: DiagnosticSeverity.Hint,
+    tags: [DiagnosticTag.Unnecessary],
     code: 'php.import.unused',
     source: 'SoPHP',
     message: diagnosticMessage(clientDiagnosticLanguage, 'unusedImport',
