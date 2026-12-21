@@ -223,7 +223,7 @@ abstract class AbstractController { public function generateUrl(string $route, a
       if (externalExtensions) await mkdir(packExtracted, { recursive: true });
     }
     if (twigVsix) await mkdir(twigExtracted, { recursive: true });
-    const extractVsix = (archive: string, destination: string) => {
+    const extractVsix = (archive: string, destination: string): void => {
       if (process.platform === 'win32') {
         execFileSync('tar.exe', ['-xf', archive, '-C', destination], { stdio: 'inherit' });
       } else {
