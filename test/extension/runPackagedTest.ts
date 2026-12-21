@@ -223,12 +223,19 @@ abstract class AbstractController { public function generateUrl(string $route, a
       if (externalExtensions) await mkdir(packExtracted, { recursive: true });
     }
     if (twigVsix) await mkdir(twigExtracted, { recursive: true });
+    const extractVsix = (archive: string, destination: string) => {
+      if (process.platform === 'win32') {
+        execFileSync('tar.exe', ['-xf', archive, '-C', destination], { stdio: 'inherit' });
+      } else {
+        execFileSync('unzip', ['-q', archive, '-d', destination], { stdio: 'inherit' });
+      }
+    };
     if (!sourceProfile) {
-      execFileSync('unzip', ['-q', vsix, '-d', extracted], { stdio: 'inherit' });
-      execFileSync('unzip', ['-q', symfonyVsix, '-d', symfonyExtracted], { stdio: 'inherit' });
-      if (externalExtensions) execFileSync('unzip', ['-q', packVsix, '-d', packExtracted], { stdio: 'inherit' });
+      extractVsix(vsix, extracted);
+      extractVsix(symfonyVsix, symfonyExtracted);
+      if (externalExtensions) extractVsix(packVsix, packExtracted);
     }
-    if (twigVsix) execFileSync('unzip', ['-q', twigVsix, '-d', twigExtracted], { stdio: 'inherit' });
+    if (twigVsix) extractVsix(twigVsix, twigExtracted);
     const twigPackage = twigVsix
       ? JSON.parse(await readFile(join(twigExtracted, 'extension', 'package.json'), 'utf8')) as { version: string }
       : undefined;
