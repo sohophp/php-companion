@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 - 2026-12-21
+
+- Fade the full unused PHP import statement in VS Code and keep the Remove unused import quick fix available.
+
 ## 0.8.1 - 2026-12-08
 
 - Run PHPUnit and Pest with line coverage, inspect assertion diffs, and rerun failed datasets.
