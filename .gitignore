@@ -6,3 +6,11 @@ coverage/
 artifacts/
 .vscode-test/
 *.log
+
+# Local AI scratch files and directories
+.codex-temp
+.codex-temp-*
+.codex-temp.*
+.codex-tmp
+.codex-tmp-*
+.codex-tmp.*
